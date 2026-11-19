@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Project Live</title>
+<link rel="icon" type="image/png" href="/ui/logo-mark.png">
+<link rel="stylesheet" href="/ui/operator.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="/ui/logo-mark.png" class="brand-icon" alt="">Project <b>Live</b></div>
+  <label class="lab">Slides by</label>
+  <div class="seg" id="mode">
+    <button data-mode="manual">Manual</button>
+    <button data-mode="assist">Assist</button>
+    <button data-mode="auto">Auto</button>
+  </div>
+  <span id="modeHint"></span>
+  <div class="spacer"></div>
+  <label class="lab">Click sends to</label>
+  <div class="seg" id="clickMode">
+    <button data-click="live">Program</button>
+    <button data-click="preview">Preview</button>
+  </div>
+  <button id="openAudience">Audience screen</button>
+  <button id="openStage">Stage screen</button>
+  <span id="conn" title="Connection to the engine"></span>
+</header>
+
+<main>
+  <aside class="left">
+    <div class="panelHead"><span>Setlist</span><button id="clearSet">Clear</button></div>
+    <ol id="setlist"></ol>
+    <div class="panelHead"><span>Library</span><button id="newSong">+ New song</button></div>
+    <ul id="songs"></ul>
+  </aside>
+
+  <section class="center">
+    <div class="mixer">
+      <div class="mon preview">
+        <div class="monHead"><span>Preview</span><span id="preInfo"></span></div>
+        <div class="screen"><iframe src="/audience?view=preview" title="Preview" tabindex="-1"></iframe></div>
+      </div>
+      <div class="transport">
+        <button id="take" class="take" title="Send Preview to Program (Space)">TAKE ▶</button>
+        <div class="pair"><button id="prev" title="Previous slide (←)">◀ Back</button><button id="next" title="Next slide (→)">Next ▶</button></div>
+        <div class="pair"><button id="clear" title="Hide the lyrics (Esc)">Clear</button><button id="black" title="Black out everything (B)">Black</button></div>
+        <button id="logo" title="Show the logo instead of lyrics (L)">Logo</button>
+      </div>
+      <div class="mon program">
+        <div class="monHead"><span>Program</span><span id="pgmInfo"></span></div>
+        <div class="screen"><iframe src="/audience" title="Program" tabindex="-1"></iframe></div>
+      </div>
+    </div>
+    <div class="gridWrap">
+      <div id="songHead"></div>
+      <div id="grid"></div>
+    </div>
+  </section>
+
+  <aside class="right">
+    <div class="card">
+      <h3>Look</h3>
+      <div class="kvr"><span>Background</span><div class="swatches" id="lookBg">
+        <button data-v="aurora" class="sw aurora" title="Aurora" aria-label="Aurora background"></button>
+        <button data-v="sunset" class="sw sunset" title="Sunset" aria-label="Sunset background"></button>
+        <button data-v="deep" class="sw deep" title="Deep" aria-label="Deep background"></button>
+        <button data-v="none" class="sw none" title="None" aria-label="No background"></button></div></div>
+      <div class="kvr"><span>Position</span><div class="seg small" id="lookAlign"><button data-v="center">Centre</button><button data-v="lower">Lower third</button></div></div>
+      <div class="kvr"><span>Text size</span><div class="seg small" id="lookSize"><button data-v="s">S</button><button data-v="m">M</button><button data-v="l">L</button></div></div>
+    </div>
+
+    <div class="card">
+      <h3>Message <span class="sub">shown over everything</span></h3>
+      <div class="row"><input id="msgText" placeholder="e.g. Parent of child 12, please come to the desk" maxlength="200" autocomplete="off"><button id="msgShow">Show</button></div>
+    </div>
+
+    <div class="card">
+      <h3>AI · Teach <span class="sub">record a song once</span></h3>
+      <p class="hint" id="teachHint"></p>
+      <div class="row"><button id="record" class="big rec">● Record</button><span id="recInfo"></span></div>
+    </div>
+
+    <div class="card">
+      <h3>AI · Listen <span class="sub">follow the band</span></h3>
+      <div class="row"><button id="listen" class="big ai">Start listening</button><span class="hint" id="listenHint" style="margin:0"></span></div>
+    </div>
+
+    <div class="card grow">
+      <h3>Activity</h3>
+      <ul id="log"></ul>
+    </div>
+  </aside>
+</main>
+
+<section class="inputs" aria-label="Inputs">
+  <div class="inHead">Inputs</div>
+  <div id="inputs"></div>
+</section>
+
+<footer class="aibar">
+  <span class="dot" id="aiDot"></span><b id="status">AI idle</b>
+  <span class="f"><i>Song</i><b id="aiSong">–</b></span>
+  <span class="f"><i>Key</i><b id="aiKey">–</b></span>
+  <span class="f wide"><i>Position</i><span class="bar"><u id="posBar"></u></span><b id="aiPos">–</b></span>
+  <span class="f wide"><i>Match</i><span class="bar"><u id="matchBar"></u></span><b id="aiMatch">–</b></span>
+</footer>
+
+<dialog id="editor">
+  <form method="dialog">
+    <h2 id="edTitle">New song</h2>
+    <label>Title<input id="edName" required autocomplete="off"></label>
+    <label>Artist<input id="edArtist" autocomplete="off"></label>
+    <label>Lyrics
+      <textarea id="edText" rows="16" spellcheck="false" placeholder="[Verse 1]&#10;First line&#10;Second line&#10;&#10;Blank line starts a new slide&#10;&#10;[Chorus]&#10;..."></textarea>
+    </label>
+    <p class="hint">Put section names in [brackets]. A blank line starts a new slide.</p>
+    <div class="row end"><button value="cancel" formnovalidate>Cancel</button><button id="edSave" value="save" class="primary">Save</button></div>
+  </form>
+</dialog>
+<script type="module" src="/ui/operator.js"></script>
+</body>
+</html>

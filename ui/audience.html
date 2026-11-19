@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Project Live · Audience</title>
+<link rel="icon" type="image/png" href="/ui/logo-mark.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+  body { font-family: "Avenir Next", "Helvetica Neue", Helvetica, Arial, sans-serif; color: #fff; }
+  #bg { position: fixed; inset: -20%; transition: opacity .6s; animation: drift 40s ease-in-out infinite alternate; }
+  .bg-aurora #bg { background: radial-gradient(circle at 25% 30%, #27408b 0%, transparent 55%), radial-gradient(circle at 75% 70%, #6a2c70 0%, transparent 55%), #0a0d1c; }
+  .bg-sunset #bg { background: radial-gradient(circle at 30% 75%, #b3471d 0%, transparent 55%), radial-gradient(circle at 75% 25%, #7a1f4b 0%, transparent 55%), #1a0b12; }
+  .bg-deep #bg { background: radial-gradient(circle at 50% 40%, #0f4c5c 0%, transparent 60%), radial-gradient(circle at 80% 80%, #14313f 0%, transparent 55%), #050d12; }
+  .bg-none #bg { background: #000; }
+  @keyframes drift { to { transform: translate(6%, -5%) scale(1.12) rotate(4deg); } }
+  @media (prefers-reduced-motion: reduce) { #bg { animation: none; } }
+  .layer { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+           padding: 6vw; box-sizing: border-box; text-align: center; white-space: pre-line;
+           font-weight: 600; font-size: 5.4vw; line-height: 1.28;
+           text-shadow: 0 .3vw 1.6vw rgba(0,0,0,.65); opacity: 0; transition: opacity .35s; }
+  .size-s .layer { font-size: 4.4vw; } .size-l .layer { font-size: 6.4vw; }
+  .align-lower .layer { align-items: flex-end; padding-bottom: 5vw; font-size: 3.6vw; }
+  .align-lower.size-s .layer { font-size: 3vw; } .align-lower.size-l .layer { font-size: 4.2vw; }
+  .layer.on { opacity: 1; }
+  #message { position: fixed; top: 3vw; left: 50%; transform: translateX(-50%); max-width: 86vw; padding: .8vw 2.2vw;
+             background: rgba(0,0,0,.72); border-radius: 5vw; font-size: 2.3vw; font-weight: 600; white-space: nowrap;
+             overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity .35s; }
+  #message.on { opacity: 1; }
+  #logo { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+          padding: 6vw; box-sizing: border-box; opacity: 0; transition: opacity .5s; pointer-events: none; }
+  #logo img { max-width: 65vw; max-height: 40vh; width: auto; height: auto; object-fit: contain;
+              filter: drop-shadow(0 1.2vw 3vw rgba(0,0,0,.7)); }
+  body.logo #logo { opacity: 1; } body.logo .layer { opacity: 0; }
+  body.black #bg, body.black .layer, body.black #message, body.black #logo { opacity: 0; }
+</style>
+</head>
+<body class="bg-aurora">
+<div id="bg"></div>
+<div class="layer" id="a"></div>
+<div class="layer" id="b"></div>
+<div id="logo"><img src="/ui/logo.png" alt="Project Live"></div>
+<div id="message"></div>
+<script type="module">
+  import { connect } from '/ui/ws.js';
+  // /audience shows Program. /audience?view=preview shows the staged slide.
+  const key = new URLSearchParams(location.search).get('view') === 'preview' ? 'preview_output' : 'output';
+  const layers = [document.getElementById('a'), document.getElementById('b')];
+  const message = document.getElementById('message');
+  let front = 0, shown = null;
+  connect(msg => {
+    if (msg.type !== 'state') return;
+    const o = msg[key];
+    document.body.className = `bg-${o.look.bg} align-${o.look.align} size-${o.look.size}`
+      + (o.blank === 'black' ? ' black' : '') + (o.logo ? ' logo' : '');
+    if (o.message) message.textContent = o.message;
+    message.classList.toggle('on', !!o.message);
+    const text = o.blank === 'none' ? o.text : '';
+    if (text === shown) return;
+    shown = text;
+    layers[front].classList.remove('on');           // crossfade to the other layer
+    front = 1 - front;
+    layers[front].textContent = text;
+    layers[front].classList.add('on');
+  });
+</script>
+</body>
+</html>

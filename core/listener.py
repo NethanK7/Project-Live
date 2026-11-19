@@ -1,0 +1,348 @@
+"""The listener: turns audio into show events.
+
+Two jobs, one at a time:
+  record - "teach" a song: save the audio as that song's reference and
+           remember when the operator clicked each slide (the cues)
+  listen - wait for music, identify which learned song it is, follow the
+           position, and tell the show which slide should be up
+"""
+import bisect
+import queue
+import threading
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from fractions import Fraction
+
+import numpy as np
+import soundfile as sf
+
+from engine.features import SR, HOP, cens, profile
+from engine.identify import identify, signed
+from engine.stream import StreamingChroma, stream_features, frame_time
+from engine.track import OnlineTracker
+from . import songs as songlib
+from .audio import MicSource, FileSource
+
+FPS = SR / HOP                # ~10.8 frames per second
+
+# Tunables. All of these show up in the Activity log so they can be tuned on real audio.
+IDENT_SEC = 8.0               # music needed before the first identification
+RETRY_SEC = 4.0               # wait between identification attempts
+RING_SEC = 10.0               # audio kept for identification
+SILENCE_RMS = 0.004           # below this a block counts as silence (about -48 dBFS)
+COST_MAX = 0.10               # identification: worst acceptable match cost
+CONF_MIN = 0.15               # identification: required lead over the runner-up
+LOST_MATCH = 0.60             # following: match quality below this means "lost"
+LOST_SEC = 6.0                # ... for this long
+EXPECT_BONUS = 0.85           # the next setlist song's cost is multiplied by this
+LEAD_SEC = 0.4                # show a slide this much before its cue
+
+
+def slide_at(cues, t):
+    """cues = sorted [(time, slide)]. Slide that should be up at time t."""
+    i = bisect.bisect_right(cues, (t, 1 << 30)) - 1
+    return cues[i][1] if i >= 0 else None
+
+
+def load_refs(show):
+    refs = []
+    with show.lock:
+        # With a setlist, only today's songs are candidates. Fewer candidates
+        # means faster and safer identification.
+        pool = [show.songs[i] for i in dict.fromkeys(show.setlist)] or list(show.songs.values())
+        learned = [s for s in pool if s.get("ref")]
+    for s in learned:
+        path = songlib.REF_DIR / f"{s['id']}.npz"
+        if not path.exists():
+            continue
+        d = np.load(path)
+        refs.append({"song_id": s["id"], "title": s["title"], "cens": d["cens"],
+                     "profile": d["prof"], "track": d["track"],
+                     "duration": s["ref"]["duration"],
+                     "cues": sorted((c["t"], c["slide"]) for c in s.get("cues", []))})
+    return refs
+
+
+class Listener:
+    def __init__(self, show):
+        self.show = show
+        self.mode = "idle"
+        self.thread = self.source = self.q = None
+        self.pool = ThreadPoolExecutor(max_workers=1)
+        self._halt = threading.Event()
+        self._ctl = threading.RLock()        # one start/stop at a time
+        self.on_idle = None                  # called after recording or listening ends
+        self.on_level = None                 # called with every block's loudness (lighting)
+        self.input_key = None
+
+    # ---- control ------------------------------------------------------
+    def start(self, *args, **kw):
+        """mode: record | listen | monitor (level meter only)."""
+        with self._ctl:
+            return self._start(*args, **kw)
+
+    def stop(self):
+        with self._ctl:
+            self._stop()
+
+    def _start(self, mode, source="mic", device=None, path=None, song=None, speed=1.0, play=True):
+        self._stop()
+        show = self.show
+        if mode == "record" and song not in show.songs:
+            raise ValueError("Select a song to record")
+        if source == "file" and not path:
+            raise ValueError("Choose an audio file first")
+        self.refs = load_refs(show) if mode == "listen" else []
+        if mode == "listen" and not self.refs:
+            raise ValueError("None of the setlist songs are learned yet. Record one first (Teach)."
+                             if show.setlist else "No learned songs yet. Record one first (Teach).")
+        self.done = set()                    # setlist songs already played this session
+
+        self.q, self._halt = queue.Queue(maxsize=4000), threading.Event()
+        self.chroma, self.n, self.level, self.peak = StreamingChroma(), 0, 0.0, 0.0
+        self.rec, self.rec_song = [], song
+        self.sync = source == "file" and not speed    # unpaced file (tests): identify inline
+        self.ring = deque(maxlen=int(RING_SEC * FPS))
+        self._search()
+        src = FileSource(self.q, path, speed, play) if source == "file" else MicSource(self.q, device)
+        src.start()
+        self.source, self.mode = src, mode
+        self.input_key = f"file:{path}" if source == "file" else f"mic:{device}"
+        if mode == "monitor":                 # just the level meter: no show changes
+            self.thread = threading.Thread(target=self._run, daemon=True)
+            self.thread.start()
+            return
+        with show.lock:
+            show.audio = {"mode": mode, "source": source, "song": song}
+            if mode == "record":
+                show.rec_cues, show.rec_clock = [], lambda: self.n * HOP / SR
+        title = show.songs[song]["title"] if song else ""
+        where = "on the setlist" if show.setlist else "in the library"
+        show.say(f"Recording “{title}”: click each slide as it is sung" if mode == "record"
+                 else f"Listening for {len(self.refs)} learned song{'s' * (len(self.refs) != 1)} {where}",
+                 "rec" if mode == "record" else "ai")
+        show.changed()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def _stop(self):
+        t = self.thread
+        if t is None or not t.is_alive():
+            return
+        self._halt.set()
+        if t is not threading.current_thread():
+            t.join(timeout=15)
+
+    def join(self):
+        if self.thread:
+            self.thread.join()
+
+    # ---- worker thread --------------------------------------------------
+    def _run(self):
+        buf = np.zeros(0, dtype=np.float32)
+        ratio = Fraction(SR, self.source.sr)
+        while not self._halt.is_set():
+            try:
+                chunk = self.q.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            if chunk is None:                      # file finished
+                break
+            if ratio != 1:
+                from scipy.signal import resample_poly
+                chunk = resample_poly(chunk, ratio.numerator, ratio.denominator).astype(np.float32)
+            buf = np.concatenate([buf, chunk])
+            while len(buf) >= HOP:
+                self._on_block(buf[:HOP])
+                buf = buf[HOP:]
+        self._finish()
+
+    def _finish(self):
+        show, mode = self.show, self.mode
+        self.source.stop()
+        self.mode = "idle"
+        if mode == "monitor":
+            return
+        if mode == "record":
+            self._save_recording()
+        elif self.status == "following":
+            show.say("Stopped listening")
+        with show.lock:
+            show.audio, show.rec_cues, show.rec_clock = {"mode": "idle"}, None, None
+        show.clear_ai_preview(notify=False)
+        show.changed()
+        show.publish({"type": "live", "mode": "idle"})
+        if self.on_idle:
+            self.on_idle()
+
+    def _on_block(self, block):
+        self.n += 1
+        rms = float(np.sqrt(np.mean(block ** 2)))
+        self.level = max(rms, self.level * 0.85)
+        self.peak = max(self.peak, rms)
+        if self.on_level:
+            self.on_level(rms)
+        if self.mode == "monitor":
+            if self.n % 2 == 0:
+                self.show.publish({"type": "live", "mode": "monitor", "input": self.input_key,
+                                   "level_db": round(20 * np.log10(self.level + 1e-6), 1)})
+            return
+        x = self.chroma.push(block)
+        if self.mode == "record":
+            self.rec.append(block.copy())
+        else:
+            self.ring.append(block.copy())
+            self._listen(x, rms > SILENCE_RMS)
+        if self.n == int(4 * FPS) and self.peak == 0 and self.source.kind == "mic":
+            self.show.say("The microphone is completely silent. Check System Settings > "
+                          "Privacy & Security > Microphone.", "warn")
+            self.show.changed()
+        if self.n % 2 == 0:
+            self._publish_live()
+
+    # ---- listen: search -> identify -> follow ---------------------------
+    def _expected(self):
+        """The next setlist song that has not been played yet (or None)."""
+        known = {r["song_id"] for r in self.refs}
+        return next((i for i in self.show.setlist if i in known and i not in self.done), None)
+
+    def _search(self, retry_now=False):
+        self.status = "waiting"
+        self.music_n = int(IDENT_SEC * FPS) if retry_now else 0
+        self.attempts = 1 if retry_now else 0
+        self.next_try = int(IDENT_SEC * FPS)
+        self.quiet_n, self.fut, self.replay = 0, None, []
+        self.tracker = self.cur = None
+        self.pos, self.match, self.conf, self.shift = 0.0, 0.0, 0.0, 0
+
+    def _listen(self, x, loud):
+        if self.status == "following":
+            return self._follow(x, loud)
+
+        if loud:
+            self.music_n, self.quiet_n = self.music_n + 1, 0
+        else:
+            self.quiet_n += 1
+            if self.quiet_n > FPS:                 # a second of silence: start over
+                self.music_n, self.attempts, self.next_try = 0, 0, int(IDENT_SEC * FPS)
+
+        if self.fut is not None:                   # identification is running in the background
+            self.replay.append(x)                  # keep the frames that arrive meanwhile
+            if self.fut.done():
+                self._on_ident()
+            return
+
+        if self.music_n >= self.next_try:
+            y = np.concatenate(list(self.ring)[-min(len(self.ring), self.music_n):])
+            # First attempt: the song cannot be further in than the music has been playing.
+            limit = self.music_n / FPS * 1.3 + 2.0 if self.attempts == 0 else None
+            self.status, self.replay = "identifying", []
+            exp = self._expected()
+            prior = {exp: EXPECT_BONUS} if exp else None      # favour the next setlist song
+            self.fut = self.pool.submit(identify, y, self.refs, None, limit, prior)
+            if self.sync:
+                self.fut.exception()               # wait for it
+                self._on_ident()
+
+    def _on_ident(self):
+        fut, self.fut = self.fut, None
+        self.attempts += 1
+        show = self.show
+        try:
+            r = fut.result()
+        except Exception as e:
+            show.say(f"Identification failed: {e}", "warn")
+            self.status, self.next_try = "waiting", self.music_n + int(RETRY_SEC * FPS)
+            return show.changed()
+        ref = next(x for x in self.refs if x["song_id"] == r["song_id"])
+        ok = r["cost"] <= COST_MAX and (len(self.refs) == 1 or r["confidence"] >= CONF_MIN)
+        if not ok:
+            self.status, self.next_try = "waiting", self.music_n + int(RETRY_SEC * FPS)
+            show.say(f"No confident match yet (closest “{ref['title']}”, cost {r['cost']:.3f}, "
+                     f"confidence {r['confidence']:.2f})", "ai")
+            return show.changed()
+
+        self.cur, self.shift, self.conf = ref, r["transposition"] % 12, r["confidence"]
+        if ref["song_id"] in show.setlist:          # songs before this one count as played
+            self.done.update(show.setlist[:show.setlist.index(ref["song_id"])])
+        start = min(int(r["position_sec"] * FPS), ref["track"].shape[1] - 1)
+        self.tracker = OnlineTracker(ref["track"], start_frame=start)
+        self.status, self.match, self.low_n, self.quiet_n = "following", 0.8, 0, 0
+        self.last_target = None
+        p = r["position_sec"]
+        show.say(f"Identified “{ref['title']}” at {int(p // 60)}:{int(p % 60):02d} · key "
+                 f"{signed(self.shift):+d} · cost {r['cost']:.3f} · confidence {r['confidence']:.2f}", "ai")
+        if not ref["cues"]:
+            show.say("This song has no slide cues, so slides will not move. Record it again "
+                     "and click the slides while recording.", "warn")
+        show.changed()
+        replay, self.replay = self.replay, []
+        for x in replay:                           # catch up on frames that arrived meanwhile
+            self._follow(x, True)
+
+    def _follow(self, x, loud):
+        pos, cost = self.tracker.step(np.roll(x, -self.shift))
+        self.pos = frame_time(pos)
+        self.match = 0.97 * self.match + 0.03 * (1.0 - cost)
+        self.quiet_n = 0 if loud else self.quiet_n + 1
+        self.low_n = self.low_n + 1 if self.match < LOST_MATCH else 0
+
+        target = slide_at(self.cur["cues"], self.pos + LEAD_SEC)
+        if target is not None and target != self.last_target:
+            self.last_target = target
+            self.show.ai_slide(self.cur["song_id"], target)
+
+        title = self.cur["title"]
+        if pos >= self.tracker.N - 3:
+            self.show.say(f"“{title}” finished", "ai")
+            self.done.add(self.cur["song_id"])
+            self._search()
+        elif self.quiet_n > 4 * FPS:
+            self.show.say("Music stopped: waiting for the next song", "ai")
+            self._search()
+        elif self.low_n > LOST_SEC * FPS:
+            self.show.say(f"Lost “{title}” (match {self.match:.2f}): searching again", "warn")
+            self._search(retry_now=True)
+        else:
+            return
+        self.show.clear_ai_preview()
+
+    def _publish_live(self):
+        cur = self.cur
+        self.show.publish({
+            "type": "live", "mode": self.mode, "input": self.input_key,
+            "level_db": round(20 * np.log10(self.level + 1e-6), 1),
+            "status": self.status if self.mode == "listen" else "recording",
+            "song": cur["song_id"] if cur else None, "title": cur["title"] if cur else "",
+            "shift": signed(self.shift) if cur else 0,
+            "pos": round(self.pos, 2), "dur": cur["duration"] if cur else 0,
+            "match": round(self.match, 3), "conf": round(self.conf, 2),
+            "rec_t": round(self.n * HOP / SR, 1),
+            "expect": self._expected() if self.mode == "listen" else None,
+            "n_cues": len(self.show.rec_cues or []),
+        })
+
+    # ---- record ---------------------------------------------------------
+    def _save_recording(self):
+        show = self.show
+        y = np.concatenate(self.rec) if self.rec else np.zeros(0, dtype=np.float32)
+        dur = len(y) / SR
+        with show.lock:
+            song = show.songs.get(self.rec_song)
+            cues = sorted(show.rec_cues or [], key=lambda c: c["t"])
+        if song is None:
+            return
+        if dur < 10:
+            return show.say("Recording too short (under 10 s): nothing saved", "warn")
+        if float(np.sqrt(np.mean(y ** 2))) < SILENCE_RMS:
+            return show.say("Recording was silent: nothing saved. Check the input.", "warn")
+        songlib.REF_DIR.mkdir(parents=True, exist_ok=True)
+        sf.write(songlib.REF_DIR / f"{song['id']}.wav", y, SR)
+        c = cens(y)
+        np.savez_compressed(songlib.REF_DIR / f"{song['id']}.npz",
+                            cens=c, prof=profile(c), track=stream_features(y))
+        with show.lock:
+            song["ref"], song["cues"] = {"duration": round(dur, 2)}, cues
+            songlib.save(song)
+        show.say(f"Learned “{song['title']}”: {int(dur // 60)}:{int(dur % 60):02d} of audio, "
+                 f"{len(cues)} slide cue{'s' * (len(cues) != 1)}", "rec")

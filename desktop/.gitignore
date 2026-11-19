@@ -1,0 +1,5 @@
+node_modules/
+src-tauri/target/
+src-tauri/gen/
+# the root .gitignore ignores *.png; the app icons must be tracked
+!src-tauri/icons/**/*.png

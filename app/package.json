@@ -1,0 +1,16 @@
+{
+  "name": "project-live",
+  "productName": "Project Live",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Presentation software that follows the band",
+  "main": "main.js",
+  "scripts": { "start": "env -u ELECTRON_RUN_AS_NODE electron ." },
+  "devDependencies": { "electron": "^38.0.0" },
+  "build": {
+    "mac": {
+      "icon": "icon.icns",
+      "category": "public.app-category.music"
+    }
+  }
+}

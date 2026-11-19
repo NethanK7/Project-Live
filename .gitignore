@@ -1,0 +1,16 @@
+.DS_Store
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+node_modules/
+results/
+queries/
+references/*.wav
+references/*.mp3
+references/*.flac
+library/refs/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+
