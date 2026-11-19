@@ -4,5 +4,14 @@
   "description": "Lets the UI served by the local Python core call the shell commands behind window.pl",
   "windows": ["*"],
   "remote": { "urls": ["http://127.0.0.1:*"] },
-  "permissions": ["allow-pick-audio", "allow-open-output", "allow-window-drag"]
+  "permissions": [
+    "allow-pick-audio",
+    "allow-pick-media",
+    "allow-pick-files",
+    "allow-displays",
+    "allow-open-output",
+    "allow-close-output",
+    "allow-outputs",
+    "allow-window-drag"
+  ]
 }

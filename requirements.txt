@@ -1,4 +1,12 @@
-numpy>=1.24
-scipy>=1.10
-librosa>=0.10
-soundfile>=0.12
+# The source of truth is pyproject.toml (use `uv sync`). This file is for plain pip.
+fastapi
+uvicorn[standard]
+numpy
+scipy
+librosa
+soundfile
+sounddevice
+faster-whisper
+rapidfuzz
+matplotlib
+pytest

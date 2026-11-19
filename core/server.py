@@ -1,6 +1,11 @@
-"""Project Live core: show state + listener behind one WebSocket.
+"""Project Live core: show state, listener, lighting and remote control
+behind one WebSocket.
 
     uv run python -m core.server          then open http://127.0.0.1:8765
+
+Windows connect to /ws. On connect they get a `library` message and a
+`state` message, then every change as it happens, plus fast `live`
+(audio/AI) and `lights` messages.
 """
 import argparse
 import asyncio
@@ -11,16 +16,19 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import songs as songlib
 from .audio import list_inputs
 from .lighting import Lights
 from .listener import Listener
+from .osc import OscServer
 from .show import Show
 
 UI = Path(__file__).resolve().parents[1] / "ui"
+VERSION = "0.5.0"
 
 
 class Hub:
@@ -34,7 +42,8 @@ class Hub:
 
     def _fanout(self, data):
         for q in self.clients.values():
-            q.put_nowait(data)
+            if q.qsize() < 500:               # a stuck window never grows memory forever
+                q.put_nowait(data)
 
 
 hub = Hub()
@@ -42,8 +51,18 @@ show = Show(hub.publish)
 listener = Listener(show)
 lights = Lights(show, hub.publish)
 show.providers["lighting"] = lights.state
+show.providers["version"] = lambda: VERSION
+show.providers["library_path"] = lambda: str(songlib.base())
 show.on_section = lights.on_section
 listener.on_level = lights.feed
+
+
+def dispatch_threadsafe(cmd):
+    if hub.loop:
+        asyncio.run_coroutine_threadsafe(run(cmd), hub.loop)
+
+
+osc = OscServer(show, dispatch_threadsafe)
 
 
 def ensure_monitor():
@@ -81,21 +100,24 @@ async def lifespan(app):
     hub.loop = asyncio.get_running_loop()
     show.devices = list_inputs()
     show.input = {"source": "mic", "device": next((d["id"] for d in show.devices if d["default"]), None)}
+    show.say(f"Project Live {VERSION} · library {songlib.base()}")
     threading.Thread(target=ensure_monitor, daemon=True).start()
     threading.Thread(target=warm_up, daemon=True).start()
     lights.start()
+    osc.apply(show.osc["enabled"], show.osc["port"])
     yield
+    osc.stop()
     lights.stop()
     listener.stop()
 
 
-app = FastAPI(lifespan=lifespan)
+app = FastAPI(lifespan=lifespan, title="Project Live")
 app.mount("/ui", StaticFiles(directory=UI), name="ui")
 
 
 @app.get("/health")
 def health():
-    return {"ok": True}
+    return {"ok": True, "version": VERSION}
 
 
 @app.get("/")
@@ -113,26 +135,65 @@ def stage():
     return FileResponse(UI / "stage.html")
 
 
+@app.get("/media/{mid}")
+def media(mid: str):
+    path = show.media_path(mid)
+    if not path or not Path(path).is_file():
+        raise HTTPException(404)
+    return FileResponse(path)                    # supports Range requests, so video can seek
+
+
+# ---- commands ----------------------------------------------------------------
 async def handle(c):
     t = c.get("type")
-    if t == "go":
+    simple = {
+        "take": lambda: show.take(),
+        "step": lambda: show.step(int(c["delta"])),
+        "mode": lambda: show.set_mode(c["value"]),
+        "clear": lambda: show.clear(c.get("layer", "all")),
+        "black": lambda: show.set_black(c.get("on")),
+        "prop": lambda: show.set_prop(c["key"], c.get("value")),
+        "media_play": lambda: show.play_media(c["id"], c.get("loop")),
+        "theme": lambda: show.set_theme(c["key"], c["value"]),
+        "message": lambda: show.set_message(c.get("on"), c.get("text"), bool(c.get("stage"))),
+        "stage": lambda: show.set_stage(c["key"], c.get("value")),
+        "timer_add": lambda: show.timer_add(c.get("name", "Countdown"), int(c.get("seconds", 300))),
+        "timer_set": lambda: show.timer_set(c["id"], c.get("name"), c.get("seconds")),
+        "timer": lambda: show.timer_cmd(c["id"], c["cmd"]),
+        "timer_delete": lambda: show.timer_delete(c["id"]),
+        "ai": lambda: show.set_ai(c["key"], c["value"]),
+        "playlist_new": lambda: show.playlist_new(c.get("name", "New Playlist")),
+        "playlist_rename": lambda: show.playlist_rename(c["id"], c["name"]),
+        "playlist_delete": lambda: show.playlist_delete(c["id"]),
+        "playlist_activate": lambda: show.playlist_activate(c["id"]),
+        "playlist_items": lambda: show.playlist_items(c["id"], c["items"]),
+        "setlist": lambda: show.set_setlist(c["songs"]),
+        "song_delete": lambda: show.delete_song(c["id"]),
+        "forget": lambda: show.forget(c["song"]),
+        "media_remove": lambda: show.media_remove(c["id"]),
+        "light_look": lambda: lights.set_look(c["name"]),
+        "light_set": lambda: lights.set(c["key"], c["value"]),
+    }
+    if t in simple:
+        simple[t]()
+    elif t == "go":
         show.go(c["song"], int(c["slide"]))
     elif t == "preview":
         show.set_preview(c["song"], int(c["slide"]))
-    elif t == "take":
-        show.take()
-    elif t == "step":
-        show.step(int(c["delta"]))
-    elif t == "blank":
-        show.set_blank(c["value"])
-    elif t == "mode":
-        show.set_mode(c["value"])
-    elif t == "look":
-        show.set_look(c["key"], c["value"])
-    elif t == "message":
-        show.set_message(c.get("on"), c.get("text"))
-    elif t == "logo":
-        show.set_logo(c["on"])
+    elif t == "song_save":
+        show.save_song(c.get("id"), c.get("title", ""), c.get("artist", ""), c.get("text", ""),
+                       arrangement=c.get("arrangement", []), ccli=c.get("ccli", ""),
+                       key=c.get("key", ""), bpm=c.get("bpm", ""))
+    elif t == "song_import":
+        await asyncio.to_thread(show.import_songs, c.get("paths", []))
+    elif t == "media_add":
+        await asyncio.to_thread(show.media_add, c.get("paths", []))
+    elif t == "osc":
+        show.set_osc(c.get("enabled"), c.get("port"))
+        await asyncio.to_thread(osc.apply, show.osc["enabled"], show.osc["port"])
+    elif t == "devices_refresh":
+        show.devices = await asyncio.to_thread(list_inputs)
+        show.changed()
     elif t in ("input_select", "input_add", "input_remove"):
         if show.audio["mode"] != "idle":
             raise ValueError("Stop recording or listening before changing the input")
@@ -143,31 +204,64 @@ async def handle(c):
         else:
             show.remove_file(c["path"])
         await asyncio.to_thread(ensure_monitor)
-    elif t == "light_look":
-        lights.set_look(c["name"])
-    elif t == "light_set":
-        lights.set(c["key"], c["value"])
-    elif t == "setlist":
-        show.set_setlist(c["songs"])
-    elif t == "song_save":
-        show.save_song(c.get("id"), c["title"], c.get("artist", ""), c["text"])
-    elif t == "song_delete":
-        show.delete_song(c["id"])
-    elif t == "forget":
-        show.forget(c["song"])
     elif t in ("listen_start", "record_start"):
         i = show.input                               # always the input selected in the Inputs row
         await asyncio.to_thread(listener.start, "listen" if t == "listen_start" else "record",
                                 i["source"], i.get("device"), i.get("path"), c.get("song"))
     elif t == "audio_stop":
         await asyncio.to_thread(listener.stop)
+    else:
+        raise ValueError(f"Unknown command: {t}")
 
 
+async def run(cmd):
+    """Run a command; problems go to the Activity log instead of crashing."""
+    try:
+        await handle(cmd)
+    except Exception as e:
+        show.say(str(e), "warn")
+        show.changed()
+
+
+# ---- HTTP API (Stream Deck "Website" actions, Companion, scripts) -------------
+@app.get("/api/status")
+def api_status():
+    s = show.snapshot()
+    o = s["output"]
+    return {"song": o["title"], "section": o["section"], "slide": o["index"], "text": o["text"],
+            "mode": s["mode"], "audio": s["audio"]["mode"], "look": s["lighting"]["look"]}
+
+
+API = {"next": {"type": "step", "delta": 1}, "prev": {"type": "step", "delta": -1},
+       "take": {"type": "take"}, "black": {"type": "black"},
+       "listen": {"type": "listen_start"}, "stop": {"type": "audio_stop"}}
+
+
+@app.api_route("/api/{action}", methods=["GET", "POST"])
+async def api_action(action: str):
+    if action not in API:
+        raise HTTPException(404, f"Unknown action. Try one of: {', '.join(API)}")
+    await run(dict(API[action]))
+    return JSONResponse({"ok": True})
+
+
+@app.api_route("/api/{group}/{value}", methods=["GET", "POST"])
+async def api_group(group: str, value: str):
+    cmd = {"clear": {"type": "clear", "layer": value}, "mode": {"type": "mode", "value": value},
+           "look": {"type": "light_look", "name": value}}.get(group)
+    if not cmd:
+        raise HTTPException(404)
+    await run(cmd)
+    return JSONResponse({"ok": True})
+
+
+# ---- WebSocket --------------------------------------------------------------------
 @app.websocket("/ws")
 async def ws(sock: WebSocket):
     await sock.accept()
     q = asyncio.Queue()
     hub.clients[sock] = q
+    q.put_nowait(json.dumps(show.library_snapshot()))
     q.put_nowait(json.dumps(show.snapshot()))
 
     async def writer():
@@ -177,12 +271,7 @@ async def ws(sock: WebSocket):
     w = asyncio.create_task(writer())
     try:
         while True:
-            cmd = json.loads(await sock.receive_text())
-            try:
-                await handle(cmd)
-            except Exception as e:
-                show.say(str(e), "warn")
-                show.changed()
+            await run(json.loads(await sock.receive_text()))
     except WebSocketDisconnect:
         pass
     finally:

@@ -3,7 +3,7 @@
   "productName": "Project Live",
   "version": "0.1.0",
   "private": true,
-  "description": "Tauri shell for Project Live (alternative to the Electron shell in ../app)",
+  "description": "Project Live desktop app (Tauri shell around the Python core)",
   "scripts": {
     "dev": "tauri dev",
     "start": "tauri dev",

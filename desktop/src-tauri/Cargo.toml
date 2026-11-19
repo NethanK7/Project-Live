@@ -12,6 +12,8 @@ tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 ctrlc = { version = "3", features = ["termination"] }
 libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["time"] }
 
 [profile.release]
 strip = true

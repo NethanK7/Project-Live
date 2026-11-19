@@ -3,12 +3,20 @@
 Two jobs, one at a time:
   record - "teach" a song: save the audio as that song's reference and
            remember when the operator clicked each slide (the cues)
-  listen - wait for music, identify which learned song it is, follow the
-           position, and tell the show which slide should be up
+  listen - two detectors run side by side:
+           music  - identify which learned song is playing from its notes,
+                    follow the position, fire the recorded slide cues
+           lyrics - a speech model hears the words being sung and finds
+                    the song and slide from the typed lyrics alone
+           When the music detector is following a song that has cues, it
+           drives the slides and the lyrics only confirm. Otherwise the
+           lyrics drive.
 """
 import bisect
+import json
 import queue
 import threading
+import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
@@ -18,6 +26,7 @@ import soundfile as sf
 
 from engine.features import SR, HOP, cens, profile
 from engine.identify import identify, signed
+from engine.lyrics import LyricIndex, LyricTracker, Transcriber
 from engine.stream import StreamingChroma, stream_features, frame_time
 from engine.track import OnlineTracker
 from . import songs as songlib
@@ -36,6 +45,18 @@ LOST_MATCH = 0.60             # following: match quality below this means "lost"
 LOST_SEC = 6.0                # ... for this long
 EXPECT_BONUS = 0.85           # the next setlist song's cost is multiplied by this
 LEAD_SEC = 0.4                # show a slide this much before its cue
+LYRIC_EVERY = 2.0             # seconds between speech-model runs
+LYRIC_WIN = 5.0               # seconds of audio each run hears
+
+_models, _models_lock = {}, threading.Lock()
+
+
+def get_transcriber(model):
+    """Speech models are big: load each once per app run and keep it."""
+    with _models_lock:
+        if model not in _models:
+            _models[model] = Transcriber(model)
+        return _models[model]
 
 
 def slide_at(cues, t):
@@ -69,6 +90,7 @@ class Listener:
         self.mode = "idle"
         self.thread = self.source = self.q = None
         self.pool = ThreadPoolExecutor(max_workers=1)
+        self.lpool = ThreadPoolExecutor(max_workers=1)    # speech model, never blocks the music side
         self._halt = threading.Event()
         self._ctl = threading.RLock()        # one start/stop at a time
         self.on_idle = None                  # called after recording or listening ends
@@ -92,10 +114,18 @@ class Listener:
             raise ValueError("Select a song to record")
         if source == "file" and not path:
             raise ValueError("Choose an audio file first")
-        self.refs = load_refs(show) if mode == "listen" else []
-        if mode == "listen" and not self.refs:
-            raise ValueError("None of the setlist songs are learned yet. Record one first (Teach)."
-                             if show.setlist else "No learned songs yet. Record one first (Teach).")
+        ai = dict(show.ai)
+        listen = mode == "listen"
+        self.refs = load_refs(show) if listen and ai["music"] else []
+        with show.lock:
+            pool = [show.songs[i] for i in dict.fromkeys(show.setlist)] or list(show.songs.values())
+            self.lyric_songs = [{"song_id": s["id"], "title": s["title"],
+                                 "slides": [x["text"] for x in songlib.flat(s)]}
+                                for s in pool if s["text"].strip()] if listen and ai["lyrics"] else []
+        if listen and not self.refs and not self.lyric_songs:
+            raise ValueError("Nothing to listen for. Turn on Lyrics in the AI panel, or record a song (Teach)."
+                             if not ai["lyrics"] else "Add songs with lyrics to the playlist first.")
+        self.model = ai["model"]
         self.done = set()                    # setlist songs already played this session
 
         self.q, self._halt = queue.Queue(maxsize=4000), threading.Event()
@@ -103,6 +133,9 @@ class Listener:
         self.rec, self.rec_song = [], song
         self.sync = source == "file" and not speed    # unpaced file (tests): identify inline
         self.ring = deque(maxlen=int(RING_SEC * FPS))
+        self.lring = deque(maxlen=int(LYRIC_WIN * FPS))
+        self.lfut, self.lstate, self.heard, self.lnext, self.lloud = None, "off", "", 0, deque(maxlen=int(LYRIC_EVERY * FPS))
+        self.ltrack = None
         self._search()
         src = FileSource(self.q, path, speed, play) if source == "file" else MicSource(self.q, device)
         src.start()
@@ -112,15 +145,25 @@ class Listener:
             self.thread = threading.Thread(target=self._run, daemon=True)
             self.thread.start()
             return
+        if self.lyric_songs:
+            self.ltrack = LyricTracker(LyricIndex(self.lyric_songs), expected=self._expected())
+            self.lstate = "loading"
+            self.lfut = self.lpool.submit(get_transcriber, self.model)
+        if mode == "listen":
+            self._open_journal()
         with show.lock:
             show.audio = {"mode": mode, "source": source, "song": song}
             if mode == "record":
                 show.rec_cues, show.rec_clock = [], lambda: self.n * HOP / SR
         title = show.songs[song]["title"] if song else ""
-        where = "on the setlist" if show.setlist else "in the library"
+        where = "in the playlist" if show.setlist else "in the library"
+        what = []
+        if self.refs:
+            what.append(f"music of {len(self.refs)} learned song{'s' * (len(self.refs) != 1)}")
+        if self.lyric_songs:
+            what.append(f"lyrics of {len(self.lyric_songs)} song{'s' * (len(self.lyric_songs) != 1)}")
         show.say(f"Recording “{title}”: click each slide as it is sung" if mode == "record"
-                 else f"Listening for {len(self.refs)} learned song{'s' * (len(self.refs) != 1)} {where}",
-                 "rec" if mode == "record" else "ai")
+                 else f"Listening for {' and '.join(what)} {where}", "rec" if mode == "record" else "ai")
         show.changed()
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
@@ -165,8 +208,9 @@ class Listener:
             return
         if mode == "record":
             self._save_recording()
-        elif self.status == "following":
+        else:
             show.say("Stopped listening")
+            self._close_journal()
         with show.lock:
             show.audio, show.rec_cues, show.rec_clock = {"mode": "idle"}, None, None
         show.clear_ai_preview(notify=False)
@@ -191,8 +235,12 @@ class Listener:
         if self.mode == "record":
             self.rec.append(block.copy())
         else:
-            self.ring.append(block.copy())
-            self._listen(x, rms > SILENCE_RMS)
+            loud = rms > SILENCE_RMS
+            if self.refs:
+                self.ring.append(block.copy())
+                self._listen(x, loud)
+            if self.lyric_songs:
+                self._lyrics(block, loud)
         if self.n == int(4 * FPS) and self.peak == 0 and self.source.kind == "mic":
             self.show.say("The microphone is completely silent. Check System Settings > "
                           "Privacy & Security > Microphone.", "warn")
@@ -203,7 +251,7 @@ class Listener:
     # ---- listen: search -> identify -> follow ---------------------------
     def _expected(self):
         """The next setlist song that has not been played yet (or None)."""
-        known = {r["song_id"] for r in self.refs}
+        known = {r["song_id"] for r in self.refs} | {s["song_id"] for s in self.lyric_songs}
         return next((i for i in self.show.setlist if i in known and i not in self.done), None)
 
     def _search(self, retry_now=False):
@@ -270,6 +318,8 @@ class Listener:
         self.status, self.match, self.low_n, self.quiet_n = "following", 0.8, 0, 0
         self.last_target = None
         p = r["position_sec"]
+        show.event("identify", song=ref["song_id"], pos=p, shift=signed(self.shift), cost=r["cost"],
+                   conf=r["confidence"])
         show.say(f"Identified “{ref['title']}” at {int(p // 60)}:{int(p % 60):02d} · key "
                  f"{signed(self.shift):+d} · cost {r['cost']:.3f} · confidence {r['confidence']:.2f}", "ai")
         if not ref["cues"]:
@@ -296,11 +346,14 @@ class Listener:
         if pos >= self.tracker.N - 3:
             self.show.say(f"“{title}” finished", "ai")
             self.done.add(self.cur["song_id"])
+            if self.ltrack:
+                self.ltrack.expected = self._expected()
             self._search()
         elif self.quiet_n > 4 * FPS:
             self.show.say("Music stopped: waiting for the next song", "ai")
             self._search()
         elif self.low_n > LOST_SEC * FPS:
+            self.show.event("lost", song=self.cur["song_id"], match=round(self.match, 3))
             self.show.say(f"Lost “{title}” (match {self.match:.2f}): searching again", "warn")
             self._search(retry_now=True)
         else:
@@ -320,7 +373,82 @@ class Listener:
             "rec_t": round(self.n * HOP / SR, 1),
             "expect": self._expected() if self.mode == "listen" else None,
             "n_cues": len(self.show.rec_cues or []),
+            "lyrics": self.lstate, "heard": self.heard,
+            "lyric_song": self.ltrack.song if self.ltrack else None,
+            "lyric_slide": self.ltrack.slide if self.ltrack else None,
         })
+
+    # ---- lyrics ---------------------------------------------------------
+    def _transcribe(self, y):
+        from scipy.signal import resample_poly
+        return get_transcriber(self.model).text(resample_poly(y, 320, 441))   # 22.05 kHz -> 16 kHz
+
+    def _lyrics(self, block, loud):
+        self.lring.append(block)
+        self.lloud.append(loud)
+        if self.lfut is not None and self.lfut.done():
+            self._on_lyrics()
+        if (self.lstate == "ready" and self.lfut is None and self.n >= self.lnext
+                and len(self.lring) >= 2 * FPS and sum(self.lloud) > 0.3 * len(self.lloud)):
+            self.lnext = self.n + int(LYRIC_EVERY * FPS)
+            self.lfut = self.lpool.submit(self._transcribe, np.concatenate(self.lring))
+
+    def _on_lyrics(self):
+        fut, self.lfut = self.lfut, None
+        show = self.show
+        try:
+            result = fut.result()
+        except Exception as e:
+            if self.lstate == "loading":
+                self.lstate = "error"
+                show.say(f"Speech model could not load ({e}). Lyrics are off; music matching still works.", "warn")
+            else:
+                show.say(f"Speech model error: {e}", "warn")
+            return show.changed()
+        if self.lstate == "loading":                 # that was the model loading
+            self.lstate = "ready"
+            show.say(f"Speech model ready ({self.model})", "ai")
+            return show.changed()
+        self.heard = result
+        if not result:
+            return
+        r = self.ltrack.update(result)
+        show.event("heard", text=result, song=self.ltrack.song, slide=self.ltrack.slide)
+        if not r:
+            return
+        title = next(s["title"] for s in self.lyric_songs if s["song_id"] == r["song"])
+        music = self.status == "following" and self.cur and self.cur["cues"]
+        if music and r["song"] == self.cur["song_id"]:
+            return                                   # the music side is driving this song
+        if music:
+            show.say(f"Lyrics suggest “{title}” but the music matches “{self.cur['title']}”", "warn")
+            return show.changed()
+        if self.cur is None or self.status != "following":
+            with show.lock:
+                was = show.live["song"]
+            if was != r["song"]:
+                show.say(f"Lyrics: “{title}” ({r['score']}% match)", "ai")
+        show.ai_slide(r["song"], r["slide"], why=f"lyrics: {r['why']}")
+
+    # ---- session log -------------------------------------------------------
+    def _open_journal(self):
+        try:
+            d = songlib.base() / "sessions"
+            d.mkdir(parents=True, exist_ok=True)
+            self.show.journal = open(d / time.strftime("%Y%m%d-%H%M%S.jsonl"), "a")
+            self.show.event("start", music=[r["song_id"] for r in self.refs],
+                            lyrics=[s["song_id"] for s in self.lyric_songs], mode=self.show.mode)
+        except OSError:
+            self.show.journal = None
+
+    def _close_journal(self):
+        j, self.show.journal = self.show.journal, None
+        if j:
+            try:
+                j.write(json.dumps({"t": round(time.time(), 3), "kind": "stop"}) + "\n")
+                j.close()
+            except (OSError, ValueError):
+                pass
 
     # ---- record ---------------------------------------------------------
     def _save_recording(self):

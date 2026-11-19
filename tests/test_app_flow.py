@@ -23,6 +23,7 @@ def test_teach_then_follow(tmp_path, monkeypatch):
     monkeypatch.setattr(songlib, "REF_DIR", tmp_path / "refs")
     show = Show()
     show.songs.clear()
+    show.ai["lyrics"] = False                    # music matching only (no speech model in this test)
     listener = Listener(show)
 
     for key in ("song_a", "song_b"):

@@ -5,63 +5,139 @@
 <title>Project Live · Audience</title>
 <link rel="icon" type="image/png" href="/ui/logo-mark.png">
 <style>
-  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
-  body { font-family: "Avenir Next", "Helvetica Neue", Helvetica, Arial, sans-serif; color: #fff; }
-  #bg { position: fixed; inset: -20%; transition: opacity .6s; animation: drift 40s ease-in-out infinite alternate; }
-  .bg-aurora #bg { background: radial-gradient(circle at 25% 30%, #27408b 0%, transparent 55%), radial-gradient(circle at 75% 70%, #6a2c70 0%, transparent 55%), #0a0d1c; }
-  .bg-sunset #bg { background: radial-gradient(circle at 30% 75%, #b3471d 0%, transparent 55%), radial-gradient(circle at 75% 25%, #7a1f4b 0%, transparent 55%), #1a0b12; }
-  .bg-deep #bg { background: radial-gradient(circle at 50% 40%, #0f4c5c 0%, transparent 60%), radial-gradient(circle at 80% 80%, #14313f 0%, transparent 55%), #050d12; }
-  .bg-none #bg { background: #000; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; color: #fff; }
+  body { font-family: -apple-system, "SF Pro Display", "Helvetica Neue", Helvetica, Arial, sans-serif; }
+  .full { position: fixed; inset: 0; }
+  #bg { inset: -20%; transition: opacity .8s; }
+  #bg.preset { animation: drift 40s ease-in-out infinite alternate; }
+  #bg img, #bg video, #media img, #media video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  #bg.media { inset: 0; }
+  .bg-aurora { background: radial-gradient(circle at 25% 30%, #27408b 0%, transparent 55%), radial-gradient(circle at 75% 70%, #6a2c70 0%, transparent 55%), #0a0d1c; }
+  .bg-sunset { background: radial-gradient(circle at 30% 75%, #b3471d 0%, transparent 55%), radial-gradient(circle at 75% 25%, #7a1f4b 0%, transparent 55%), #1a0b12; }
+  .bg-deep { background: radial-gradient(circle at 50% 40%, #0f4c5c 0%, transparent 60%), radial-gradient(circle at 80% 80%, #14313f 0%, transparent 55%), #050d12; }
+  .bg-forest { background: radial-gradient(circle at 30% 30%, #1e5b3a 0%, transparent 55%), radial-gradient(circle at 75% 75%, #3d4f12 0%, transparent 55%), #07110b; }
+  .bg-none { background: #000; }
   @keyframes drift { to { transform: translate(6%, -5%) scale(1.12) rotate(4deg); } }
-  @media (prefers-reduced-motion: reduce) { #bg { animation: none; } }
-  .layer { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-           padding: 6vw; box-sizing: border-box; text-align: center; white-space: pre-line;
-           font-weight: 600; font-size: 5.4vw; line-height: 1.28;
-           text-shadow: 0 .3vw 1.6vw rgba(0,0,0,.65); opacity: 0; transition: opacity .35s; }
-  .size-s .layer { font-size: 4.4vw; } .size-l .layer { font-size: 6.4vw; }
-  .align-lower .layer { align-items: flex-end; padding-bottom: 5vw; font-size: 3.6vw; }
-  .align-lower.size-s .layer { font-size: 3vw; } .align-lower.size-l .layer { font-size: 4.2vw; }
+  @media (prefers-reduced-motion: reduce) { #bg.preset { animation: none; } }
+  #media { opacity: 0; transition: opacity .6s; background: #000; }
+  #media.on { opacity: 1; }
+
+  .layer { display: flex; align-items: center; justify-content: center; padding: 6vw 7vw; box-sizing: border-box;
+           text-align: center; white-space: pre-line; font-weight: 700; line-height: 1.25; letter-spacing: -.005em;
+           font-size: var(--fs); opacity: 0; transition: opacity var(--fade, .35s) ease; }
   .layer.on { opacity: 1; }
-  #message { position: fixed; top: 3vw; left: 50%; transform: translateX(-50%); max-width: 86vw; padding: .8vw 2.2vw;
-             background: rgba(0,0,0,.72); border-radius: 5vw; font-size: 2.3vw; font-weight: 600; white-space: nowrap;
-             overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity .35s; }
-  #message.on { opacity: 1; }
-  #logo { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-          padding: 6vw; box-sizing: border-box; opacity: 0; transition: opacity .5s; pointer-events: none; }
-  #logo img { max-width: 65vw; max-height: 40vh; width: auto; height: auto; object-fit: contain;
-              filter: drop-shadow(0 1.2vw 3vw rgba(0,0,0,.7)); }
-  body.logo #logo { opacity: 1; } body.logo .layer { opacity: 0; }
-  body.black #bg, body.black .layer, body.black #message, body.black #logo { opacity: 0; }
+  body { --fs: 5.2vw; }
+  .size-s { --fs: 4.2vw; } .size-l { --fs: 6.2vw; } .size-xl { --fs: 7.4vw; }
+  .align-lower .layer { align-items: flex-end; padding-bottom: 5vw; --fs: calc(var(--fs-l, 3.6vw)); }
+  .align-lower.size-s { --fs-l: 3vw; } .align-lower.size-l { --fs-l: 4.2vw; } .align-lower.size-xl { --fs-l: 5vw; }
+  .align-lower .layer > span { background: rgba(0, 0, 0, .55); padding: 1.2vw 2.6vw; border-radius: 1.2vw; }
+  .align-top .layer { align-items: flex-start; padding-top: 5vw; }
+  .font-serif .layer { font-family: "New York", "Iowan Old Style", Georgia, serif; font-weight: 600; }
+  .font-rounded .layer { font-family: ui-rounded, "SF Pro Rounded", -apple-system, sans-serif; }
+  .font-condensed .layer { font-family: "Avenir Next Condensed", "Helvetica Neue", sans-serif; font-stretch: condensed; font-weight: 800; }
+  .font-mono .layer { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-weight: 600; letter-spacing: 0; }
+  .shadow .layer { text-shadow: 0 .25vw 1.4vw rgba(0, 0, 0, .7), 0 0 .2vw rgba(0, 0, 0, .5); }
+  .caps .layer { text-transform: uppercase; }
+  .cut .layer { --fade: 0s; }
+
+  #logo { display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity .5s; }
+  #logo img { max-width: 62vw; max-height: 38vh; filter: drop-shadow(0 1vw 3vw rgba(0, 0, 0, .6)); }
+  body.logo #logo { opacity: 1; } body.logo .layer { opacity: 0 !important; }
+  #timer { position: fixed; right: 3vw; bottom: 3vw; font-size: 4vw; font-weight: 700; font-variant-numeric: tabular-nums;
+           padding: .6vw 1.8vw; border-radius: 1.4vw; background: rgba(0, 0, 0, .55); opacity: 0; transition: opacity .4s; }
+  #timer.on { opacity: 1; }
+  #timer.big { inset: 0; right: auto; bottom: auto; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+               flex-direction: column; font-size: 14vw; background: none; text-shadow: 0 .5vw 3vw rgba(0, 0, 0, .7); }
+  #timer small { display: none; font-size: 2.6vw; font-weight: 600; opacity: .8; letter-spacing: .02em; }
+  #timer.big small { display: block; }
+  #timer.over { color: #ff6b61; }
+  #message { position: fixed; top: 3vw; left: 50%; transform: translate(-50%, -1vw); max-width: 86vw; padding: .9vw 2.4vw;
+             background: rgba(0, 0, 0, .75); border-radius: 5vw; font-size: 2.3vw; font-weight: 600; white-space: nowrap;
+             overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity .35s, transform .35s; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+  #message.on { opacity: 1; transform: translate(-50%, 0); }
+  #black { background: #000; opacity: 0; transition: opacity .8s; pointer-events: none; }
+  body.black #black { opacity: 1; }
 </style>
 </head>
-<body class="bg-aurora">
-<div id="bg"></div>
-<div class="layer" id="a"></div>
-<div class="layer" id="b"></div>
-<div id="logo"><img src="/ui/logo.png" alt="Project Live"></div>
+<body>
+<div id="bg" class="full preset bg-aurora"></div>
+<div id="media" class="full"></div>
+<div class="full layer" id="a"><span></span></div>
+<div class="full layer" id="b"><span></span></div>
+<div id="logo" class="full"><img src="/ui/logo.png" alt="Project Live"></div>
+<div id="timer"><span></span><small></small></div>
 <div id="message"></div>
+<div id="black" class="full"></div>
 <script type="module">
   import { connect } from '/ui/ws.js';
-  // /audience shows Program. /audience?view=preview shows the staged slide.
-  const key = new URLSearchParams(location.search).get('view') === 'preview' ? 'preview_output' : 'output';
-  const layers = [document.getElementById('a'), document.getElementById('b')];
-  const message = document.getElementById('message');
-  let front = 0, shown = null;
+  // /audience = Program output. ?view=preview shows the staged slide. ?monitor=1 is a muted
+  // thumbnail inside the operator window.
+  const params = new URLSearchParams(location.search);
+  const key = params.get('view') === 'preview' ? 'preview_output' : 'output';
+  const monitor = params.has('monitor');
+  const $ = id => document.getElementById(id);
+  const layers = [$('a'), $('b')];
+  let front = 0, shown = null, bgKey = null, mediaKey = null, timer = null, skew = 0;
+  const mmss = t => { const n = t < 0; t = Math.abs(Math.round(t)); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60;
+    return (n ? '−' : '') + (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0'); };
+
+  function mediaEl(m, loop, withSound) {
+    const src = `/media/${encodeURIComponent(m.id)}`;
+    if (m.kind !== 'video') { const i = new Image(); i.src = src; return i; }
+    const v = document.createElement('video');
+    v.src = src; v.loop = loop; v.playsInline = true; v.autoplay = true; v.muted = !withSound;
+    v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });   // autoplay with sound may be blocked
+    return v;
+  }
+
   connect(msg => {
     if (msg.type !== 'state') return;
-    const o = msg[key];
-    document.body.className = `bg-${o.look.bg} align-${o.look.align} size-${o.look.size}`
-      + (o.blank === 'black' ? ' black' : '') + (o.logo ? ' logo' : '');
-    if (o.message) message.textContent = o.message;
-    message.classList.toggle('on', !!o.message);
-    const text = o.blank === 'none' ? o.text : '';
+    skew = Date.now() / 1000 - msg.now;
+    const o = msg[key], t = o.theme;
+    document.body.className = [`size-${t.size}`, `align-${t.align}`, `font-${t.font}`, t.shadow && 'shadow', t.caps && 'caps',
+      t.transition === 'cut' && 'cut', o.black && 'black', o.logo && 'logo'].filter(Boolean).join(' ');
+    layers.forEach(l => (l.style.color = t.color));
+
+    const bk = JSON.stringify(o.bg);                              // background
+    if (bk !== bgKey) {
+      bgKey = bk;
+      const bg = $('bg');
+      bg.innerHTML = '';
+      if (o.bg.type === 'media') { bg.className = 'full media'; bg.append(mediaEl(o.bg, true, false)); }
+      else bg.className = `full preset bg-${o.bg.name}`;
+    }
+    const mk = o.media ? `${o.media.id}:${o.media.loop}` : null;    // media layer
+    if (mk !== mediaKey) {
+      mediaKey = mk;
+      const ml = $('media');
+      if (o.media) { ml.innerHTML = ''; ml.append(mediaEl(o.media, o.media.loop, !monitor && key === 'output')); ml.classList.add('on'); }
+      else { ml.classList.remove('on'); setTimeout(() => { if (!mediaKey) ml.innerHTML = ''; }, 700); }
+    }
+
+    $('message').textContent = o.message || $('message').textContent;
+    $('message').classList.toggle('on', !!o.message);
+    timer = o.timer;
+    const text = o.hidden ? '' : o.text;
+    $('timer').classList.toggle('big', !!timer && !text && !o.logo);
+    tick();
     if (text === shown) return;
     shown = text;
-    layers[front].classList.remove('on');           // crossfade to the other layer
+    layers[front].classList.remove('on');                          // crossfade to the other layer
     front = 1 - front;
-    layers[front].textContent = text;
-    layers[front].classList.add('on');
+    layers[front].firstChild.textContent = text;
+    layers[front].classList.toggle('on', !!text);
   });
+
+  function tick() {
+    const el = $('timer');
+    if (!timer) { el.classList.remove('on'); return; }
+    const left = timer.running ? timer.ends_at - (Date.now() / 1000 - skew) : timer.left;
+    el.firstChild.textContent = mmss(left);
+    el.lastChild.textContent = timer.name;
+    el.classList.toggle('over', left < 0);
+    el.classList.add('on');
+  }
+  setInterval(tick, 250);
 </script>
 </body>
 </html>
