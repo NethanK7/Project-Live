@@ -366,3 +366,4 @@ code, .code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size:
 .toast.ai { box-shadow: var(--shadow), inset 3px 0 0 var(--accent); }
 .row .mini.hov { display: none; }
 .row:hover .mini.hov, .row:focus-within .mini.hov { display: inline-flex; }
+.tile .chsel { height: 22px; font-size: 11px; padding: 0 22px 0 6px; margin: 2px 0; }

@@ -5,7 +5,7 @@
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
-use std::os::unix::process::CommandExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -111,13 +111,23 @@ fn find_root(app: &AppHandle) -> Result<Engine, String> {
 
 fn start_core(app: &AppHandle) -> Result<(), String> {
     match find_root(app)? {
-        Engine::Repo(root) => start_repo_core(root),
+        Engine::Repo(root) => start_repo_core(app, root),
         Engine::Bundled(root) => start_bundled_core(app, root),
     }
 }
 
-fn start_repo_core(root: PathBuf) -> Result<(), String> {
+fn start_repo_core(app: &AppHandle, root: PathBuf) -> Result<(), String> {
     let _ = ROOT.set(root.clone());
+    // Engine output stays on the terminal in dev; engine.log only gets the watchdog's notes.
+    if let Ok(logs) = app.path().app_log_dir() {
+        let _ = std::fs::create_dir_all(&logs);
+        let _ = ENGINE_LOG.set(logs.join("engine.log"));
+    }
+    set_launcher(move || Ok(repo_command(&root)))?;
+    spawn_engine()
+}
+
+fn repo_command(root: &Path) -> Command {
     let port = port().to_string();
     let venv_python = root.join(".venv").join("bin").join("python");
     let mut cmd = if venv_python.exists() {
@@ -137,9 +147,28 @@ fn start_repo_core(root: PathBuf) -> Result<(), String> {
     );
     // The rest of our environment (PL_LIBRARY, PL_NO_MONITOR, PL_MUTE, ...) is inherited.
     // Own process group, so `uv run` and the python under it can be stopped together.
-    cmd.current_dir(&root).env("PATH", path).process_group(0);
-    let child = cmd.spawn().map_err(|e| format!("Could not start the engine: {e}"))?;
-    *CORE.lock().unwrap() = Some(child);
+    cmd.current_dir(root).env("PATH", path).process_group(0);
+    cmd
+}
+
+/// Builds the engine command; kept so the watchdog can start the engine again the same way.
+type Launcher = Box<dyn Fn() -> Result<Command, String> + Send + Sync>;
+static LAUNCHER: OnceLock<Launcher> = OnceLock::new();
+
+fn set_launcher(f: impl Fn() -> Result<Command, String> + Send + Sync + 'static) -> Result<(), String> {
+    LAUNCHER.set(Box::new(f)).map_err(|_| "The engine was already started".to_string())
+}
+
+/// Starts the engine (first start or restart) unless the app is quitting.
+fn spawn_engine() -> Result<(), String> {
+    let mut cmd = (LAUNCHER.get().ok_or("The engine is not configured")?)()?;
+    let mut core = CORE.lock().unwrap();
+    // Checked under the lock: kill_core sets EXITING before it takes the lock,
+    // so a restart can never slip in after the app started quitting.
+    if EXITING.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    *core = Some(cmd.spawn().map_err(|e| format!("Could not start the engine: {e}"))?);
     Ok(())
 }
 
@@ -223,17 +252,24 @@ fn start_bundled_core(app: &AppHandle, root: PathBuf) -> Result<(), String> {
         setup_status("Starting the engine…", "");
     }
 
+    // A fresh engine.log per app launch; restarts append to it (as does the watchdog).
     let log_path = dirs.logs.join("engine.log");
-    let log = std::fs::File::create(&log_path).map_err(|e| format!("Could not create {}: {e}", log_path.display()))?;
-    let log_err = log.try_clone().map_err(|e| e.to_string())?;
-    let mut cmd = Command::new(python);
-    cmd.args(["-m", "core.server", "--port", &port().to_string()]);
-    bundled_env(&mut cmd, &root, &dirs);
-    cmd.stdin(Stdio::null()).stdout(log).stderr(log_err);
-    let child = cmd.spawn().map_err(|e| format!("Could not start the engine: {e}"))?;
-    let _ = ENGINE_LOG.set(log_path);
-    *CORE.lock().unwrap() = Some(child);
-    Ok(())
+    std::fs::File::create(&log_path).map_err(|e| format!("Could not create {}: {e}", log_path.display()))?;
+    let _ = ENGINE_LOG.set(log_path.clone());
+    set_launcher(move || {
+        let log = std::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(&log_path)
+            .map_err(|e| format!("Could not open {}: {e}", log_path.display()))?;
+        let log_err = log.try_clone().map_err(|e| e.to_string())?;
+        let mut cmd = Command::new(&python);
+        cmd.args(["-m", "core.server", "--port", &port().to_string()]);
+        bundled_env(&mut cmd, &root, &dirs);
+        cmd.stdin(Stdio::null()).stdout(log).stderr(log_err);
+        Ok(cmd)
+    })?;
+    spawn_engine()
 }
 
 /// `uv sync`: downloads Python and the engine's packages into the app's data folder.
@@ -346,6 +382,8 @@ fn close_setup(app: &AppHandle) {
 }
 
 fn kill_core() {
+    // First, so the watchdog never mistakes this for a crash and restarts the engine.
+    EXITING.store(true, Ordering::SeqCst);
     let Some(mut child) = CORE.lock().unwrap().take() else { return };
     if matches!(child.try_wait(), Ok(Some(_))) {
         return;
@@ -395,6 +433,121 @@ fn wait_for_core() -> Result<(), String> {
         sleep(Duration::from_millis(200));
     }
     Err("The engine did not start".into())
+}
+
+/// Appends a line to engine.log (and stderr, for dev).
+fn engine_log(line: &str) {
+    eprintln!("[project-live] {line}");
+    let Some(path) = ENGINE_LOG.get() else { return };
+    if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(path) {
+        let _ = writeln!(f, "[project-live {}] {line}", unix_time());
+    }
+}
+
+fn unix_time() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+fn last_log_lines(n: usize) -> String {
+    let Some(path) = ENGINE_LOG.get() else { return String::new() };
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let lines: Vec<&str> = text.lines().collect();
+    lines[lines.len().saturating_sub(n)..].join("\n")
+}
+
+/// Sleeps, but wakes early (returning false) when the app starts quitting.
+fn sleep_unless_exiting(total: Duration) -> bool {
+    let step = Duration::from_millis(100);
+    let mut slept = Duration::ZERO;
+    while slept < total {
+        if EXITING.load(Ordering::SeqCst) {
+            return false;
+        }
+        sleep(step);
+        slept += step;
+    }
+    !EXITING.load(Ordering::SeqCst)
+}
+
+/// Keeps the engine alive during a show: when it exits unexpectedly, start it again
+/// (same command and environment, no setup) and wait for /health. The windows stay
+/// open and reconnect by themselves. Backs off 1 s, 2 s, 5 s, then 10 s; gives up after
+/// 5 restarts within 2 minutes.
+fn watchdog(app: AppHandle) {
+    const WINDOW: Duration = Duration::from_secs(120);
+    const MAX_RESTARTS: usize = 5;
+    let mut restarts: VecDeque<std::time::Instant> = VecDeque::new();
+    loop {
+        if !sleep_unless_exiting(Duration::from_millis(250)) {
+            return;
+        }
+        let status = {
+            let mut core = CORE.lock().unwrap();
+            match core.as_mut().map(|c| c.try_wait()) {
+                Some(Ok(Some(status))) => {
+                    core.take();
+                    status
+                }
+                _ => continue, // running, or gone because we are quitting
+            }
+        };
+        if EXITING.load(Ordering::SeqCst) {
+            return;
+        }
+        let how = match (status.code(), status.signal()) {
+            (Some(code), _) => format!("exit code {code}"),
+            (None, Some(sig)) => format!("signal {sig}"),
+            _ => "unknown status".into(),
+        };
+
+        // Restart (with back-off) until the engine answers /health again.
+        loop {
+            let now = std::time::Instant::now();
+            while restarts.front().is_some_and(|t| now.duration_since(*t) > WINDOW) {
+                restarts.pop_front();
+            }
+            if restarts.len() >= MAX_RESTARTS {
+                engine_log(&format!("engine stopped ({how}); {MAX_RESTARTS} restarts within 2 minutes, giving up"));
+                let tail = last_log_lines(15);
+                return fail(
+                    &app,
+                    format!(
+                        "The Project Live engine keeps stopping ({how}), so it was not restarted again.\n\n{tail}\n\nLog: {}",
+                        ENGINE_LOG.get().map(|p| p.display().to_string()).unwrap_or_default()
+                    ),
+                );
+            }
+            let delay = [1, 2, 5].get(restarts.len()).copied().unwrap_or(10);
+            engine_log(&format!(
+                "engine stopped unexpectedly ({how}); restart {} in {delay} s",
+                restarts.len() + 1
+            ));
+            if !sleep_unless_exiting(Duration::from_secs(delay)) {
+                return;
+            }
+            restarts.push_back(std::time::Instant::now());
+            let started = spawn_engine().and_then(|_| wait_for_core());
+            if EXITING.load(Ordering::SeqCst) {
+                return;
+            }
+            match started {
+                Ok(()) => {
+                    let pid = CORE.lock().unwrap().as_ref().map(|c| c.id()).unwrap_or(0);
+                    engine_log(&format!("engine restarted (pid {pid}) and healthy"));
+                    break;
+                }
+                Err(e) => {
+                    // Hung or died while starting: make sure it is gone, then try again.
+                    let failed = CORE.lock().unwrap().take();
+                    if let Some(mut child) = failed {
+                        unsafe { libc::killpg(child.id() as libc::pid_t, libc::SIGKILL) };
+                        let _ = child.wait();
+                    }
+                    engine_log(&format!("restart failed: {}", e.lines().next().unwrap_or("")));
+                }
+            }
+        }
+    }
 }
 
 fn url(route: &str) -> WebviewUrl {
@@ -667,6 +820,8 @@ fn main() {
                         return app.exit(1);
                     }
                     close_setup(&app);
+                    let watched = app.clone();
+                    std::thread::spawn(move || watchdog(watched));
                     if app.available_monitors().map(|m| m.len() > 1).unwrap_or(false) {
                         let app = app.clone();
                         tauri::async_runtime::spawn(async move {

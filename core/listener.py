@@ -95,6 +95,7 @@ class Listener:
         self._ctl = threading.RLock()        # one start/stop at a time
         self.on_idle = None                  # called after recording or listening ends
         self.on_level = None                 # called with every block's loudness (lighting)
+        show.on_operator = self.operator_moved
         self.input_key = None
 
     # ---- control ------------------------------------------------------
@@ -107,7 +108,8 @@ class Listener:
         with self._ctl:
             self._stop()
 
-    def _start(self, mode, source="mic", device=None, path=None, song=None, speed=1.0, play=True):
+    def _start(self, mode, source="mic", device=None, path=None, song=None, speed=1.0, play=True,
+               channel=None, name=None):
         self._stop()
         show = self.show
         if mode == "record" and song not in show.songs:
@@ -137,10 +139,11 @@ class Listener:
         self.lfut, self.lstate, self.heard, self.lnext, self.lloud = None, "off", "", 0, deque(maxlen=int(LYRIC_EVERY * FPS))
         self.ltrack = None
         self._search()
-        src = FileSource(self.q, path, speed, play) if source == "file" else MicSource(self.q, device)
+        src = FileSource(self.q, path, speed, play) if source == "file" else MicSource(self.q, device, channel, name)
         src.start()
         self.source, self.mode = src, mode
         self.input_key = f"file:{path}" if source == "file" else f"mic:{device}"
+        self.lost_since = None
         if mode == "monitor":                 # just the level meter: no show changes
             self.thread = threading.Thread(target=self._run, daemon=True)
             self.thread.start()
@@ -188,6 +191,7 @@ class Listener:
             try:
                 chunk = self.q.get(timeout=0.2)
             except queue.Empty:
+                self._check_input()
                 continue
             if chunk is None:                      # file finished
                 break
@@ -199,6 +203,29 @@ class Listener:
                 self._on_block(buf[:HOP])
                 buf = buf[HOP:]
         self._finish()
+
+    def _check_input(self):
+        """The interface was unplugged or stopped: say so, and keep trying to get it back."""
+        if self.source.alive():
+            if self.lost_since is not None:
+                self.lost_since = None
+                self.show.say("Audio input is back", "ai")
+                self.show.changed()
+            return
+        now = time.monotonic()
+        if self.lost_since is None:
+            self.lost_since = now
+            self.next_retry = now
+            if self.mode != "monitor":
+                self.show.say("Audio input lost: reconnecting…", "warn")
+                self.show.changed()
+        if now >= self.next_retry:
+            self.next_retry = now + 2.0
+            self.source.stop()
+            try:
+                self.source.start(rescan=True)
+            except Exception:
+                pass
 
     def _finish(self):
         show, mode = self.show, self.mode
@@ -376,7 +403,14 @@ class Listener:
             "lyrics": self.lstate, "heard": self.heard,
             "lyric_song": self.ltrack.song if self.ltrack else None,
             "lyric_slide": self.ltrack.slide if self.ltrack else None,
+            "confidence": round(float(self.ltrack.belief.max()), 2) if self.ltrack and self.ltrack.belief is not None else None,
         })
+
+    def operator_moved(self, song_id, slide):
+        """A person clicked a slide while we listen: that is where the band is."""
+        t = self.ltrack
+        if self.mode == "listen" and t is not None:
+            t.place(song_id, slide)
 
     # ---- lyrics ---------------------------------------------------------
     def _transcribe(self, y):
@@ -428,7 +462,7 @@ class Listener:
                 was = show.live["song"]
             if was != r["song"]:
                 show.say(f"Lyrics: “{title}” ({r['score']}% match)", "ai")
-        show.ai_slide(r["song"], r["slide"], why=f"lyrics: {r['why']}")
+        show.ai_slide(r["song"], r["slide"], why=f"lyrics: {r['why']}", confidence=r.get("belief", 1.0))
 
     # ---- session log -------------------------------------------------------
     def _open_journal(self):

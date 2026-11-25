@@ -76,13 +76,24 @@ def ensure_monitor():
         if show.input["source"] != "mic":
             return listener.stop()
         try:
-            listener.start("monitor", "mic", show.input.get("device"))
+            listener.start("monitor", "mic", show.input.get("device"),
+                           channel=show.input.get("channel"), name=show.input.get("name"))
         except Exception as e:
             show.say(f"Could not open the input: {e}", "warn")
             show.changed()
 
 
 listener.on_idle = lambda: threading.Thread(target=ensure_monitor, daemon=True).start()
+
+
+def resume_listening():
+    i = show.input
+    try:
+        listener.start("listen", i["source"], i.get("device"), i.get("path"),
+                       channel=i.get("channel"), name=i.get("name"))
+    except Exception as e:
+        show.say(f"Could not resume listening: {e}", "warn")
+        show.changed()
 
 
 def warm_up():
@@ -99,12 +110,24 @@ def warm_up():
 async def lifespan(app):
     hub.loop = asyncio.get_running_loop()
     show.devices = list_inputs()
-    show.input = {"source": "mic", "device": next((d["id"] for d in show.devices if d["default"]), None)}
+    default = next((d for d in show.devices if d["default"]), None)
+    show.input = {"source": "mic", "device": default["id"] if default else None, "channel": None,
+                  "name": default["name"] if default else None}
+    session = show.restore_session()
+    if session:                                    # back on the same input after a crash
+        i = session.get("input") or {}
+        if i.get("source") == "file" and i.get("path") in show.files:
+            show.input = i
+        elif i.get("source") == "mic" and any(d["name"] == i.get("name") for d in show.devices):
+            d = next(d for d in show.devices if d["name"] == i["name"])
+            show.input = {**i, "device": d["id"]}
     show.say(f"Project Live {VERSION} · library {songlib.base()}")
     threading.Thread(target=ensure_monitor, daemon=True).start()
     threading.Thread(target=warm_up, daemon=True).start()
     lights.start()
     osc.apply(show.osc["enabled"], show.osc["port"])
+    if session and session.get("listening"):       # it was following the band: carry on
+        threading.Thread(target=resume_listening, daemon=True).start()
     yield
     osc.stop()
     lights.stop()
@@ -192,13 +215,17 @@ async def handle(c):
         show.set_osc(c.get("enabled"), c.get("port"))
         await asyncio.to_thread(osc.apply, show.osc["enabled"], show.osc["port"])
     elif t == "devices_refresh":
-        show.devices = await asyncio.to_thread(list_inputs)
+        if show.audio["mode"] != "idle":
+            raise ValueError("Stop recording or listening before re-scanning audio devices")
+        await asyncio.to_thread(listener.stop)
+        show.devices = await asyncio.to_thread(list_inputs, True)
         show.changed()
+        await asyncio.to_thread(ensure_monitor)
     elif t in ("input_select", "input_add", "input_remove"):
         if show.audio["mode"] != "idle":
             raise ValueError("Stop recording or listening before changing the input")
         if t == "input_select":
-            show.select_input(c["source"], c.get("device"), c.get("path"))
+            show.select_input(c["source"], c.get("device"), c.get("path"), c.get("channel"))
         elif t == "input_add":
             show.add_file(c["path"])
         else:
@@ -207,7 +234,8 @@ async def handle(c):
     elif t in ("listen_start", "record_start"):
         i = show.input                               # always the input selected in the Inputs row
         await asyncio.to_thread(listener.start, "listen" if t == "listen_start" else "record",
-                                i["source"], i.get("device"), i.get("path"), c.get("song"))
+                                i["source"], i.get("device"), i.get("path"), c.get("song"),
+                                channel=i.get("channel"), name=i.get("name"))
     elif t == "audio_stop":
         await asyncio.to_thread(listener.stop)
     else:

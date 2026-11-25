@@ -350,14 +350,17 @@ function renderRig() {
 function renderDock() {
   const cur = S.input.source === 'file' ? `file:${S.input.path}` : `mic:${S.input.device}`;
   const busy = S.audio.mode !== 'idle';
-  const tile = (key, kind, icon, name, removable) => `
+  const chSel = d => d.channels < 2 || `mic:${d.id}` !== cur ? '' : `<select class="field chsel" data-channel title="Which input of this interface to listen to (e.g. the lead vocal from the desk)" ${busy ? 'disabled' : ''}>
+      <option value="">Mix of all inputs</option>${Array.from({ length: d.channels }, (_, c) => `<option value="${c}" ${S.input.channel === c ? 'selected' : ''}>Input ${c + 1} only</option>`).join('')}</select>`;
+  const tile = (key, kind, icon, name, removable, extra = '') => `
     <div class="tile ${key === cur ? 'sel' : ''} ${key === cur && busy ? 'busy' : ''}" data-key="${esc(key)}" tabindex="0" role="button" aria-label="${esc(kind)} ${esc(name)}">
       <div class="top">${ic(icon, 'sm')}${kind}<span class="state">${key === cur ? (busy ? (S.audio.mode === 'record' ? 'REC' : 'LISTENING') : 'ACTIVE') : ''}</span></div>
-      <div class="name" title="${esc(name)}">${esc(name)}</div>
+      <div class="name" title="${esc(name)}">${esc(name)}</div>${extra}
       <div class="vu"><i></i></div>
       ${removable ? `<button class="mini x btn plain icon" data-rm-input title="Remove">${ic('x', 'sm')}</button>` : ''}
     </div>`;
-  $('#inputs').innerHTML = S.devices.map(d => tile(`mic:${d.id}`, 'AUDIO IN', 'mic', d.name, false)).join('')
+  if (document.activeElement?.matches?.('.chsel')) return;
+  $('#inputs').innerHTML = S.devices.map(d => tile(`mic:${d.id}`, d.channels > 2 ? `${d.channels} INPUTS` : 'AUDIO IN', 'mic', d.name, false, chSel(d))).join('')
     + S.files.map(f => tile(`file:${f}`, 'AUDIO FILE', 'file', base(f), true)).join('')
     + `<button class="tile add" data-do="addinput">${ic('plus')}Audio file<span style="color:var(--label-3);font-size:11px">Demo without a band</span></button>`;
 }
@@ -379,7 +382,8 @@ function renderLive() {
   if (rec) { state = 'rec'; text = 'Recording'; title = song(S.audio.song)?.title || ''; why = `${mmss(LV.rec_t || 0)} recorded · ${LV.n_cues || 0} slide cues`; }
   else if (listening && LV.mode === 'listen') {
     if (f) { state = 'following'; text = 'Following the music'; title = LV.title; why = `Music match ${Math.round(LV.match * 100)}% · ${LV.shift ? `key ${LV.shift > 0 ? '+' : ''}${LV.shift}` : 'same key'}`; }
-    else if (lsong) { state = 'following'; text = 'Following the lyrics'; title = lsong.title; why = `Slide ${(LV.lyric_slide ?? 0) + 1} by the words being sung`; }
+    else if (lsong) { state = 'following'; text = 'Following the lyrics'; title = lsong.title;
+      why = `Slide ${(LV.lyric_slide ?? 0) + 1} by the words being sung${LV.confidence != null ? ` · ${Math.round(LV.confidence * 100)}% sure` : ''}`; }
     else { state = LV.status || 'waiting'; text = AI_STATUS[LV.status] || 'Listening'; why = LV.expect && song(LV.expect) ? `Expecting “${song(LV.expect).title}” next` : 'Play or sing a song from the playlist'; }
   } else if (listening) { state = 'waiting'; text = 'Starting…'; }
   const pill = $('#aiPill');
@@ -627,6 +631,7 @@ document.addEventListener('change', e => {
   else if (t.matches('#stageText')) send({ type: 'message', stage: true, text: t.value });
   else if (t.matches('[data-osc]')) send({ type: 'osc', enabled: t.checked });
   else if (t.matches('#oscPort')) send({ type: 'osc', port: Number(t.value) });
+  else if (t.matches('[data-channel]')) send({ type: 'input_select', source: 'mic', device: S.input.device, channel: t.value === '' ? null : Number(t.value) });
   else if (t.dataset.outDisplay) store.set('display.' + t.dataset.outDisplay, t.value === '' ? null : Number(t.value));
   else return;
   if (t.closest('#insp')) t.blur();
@@ -692,7 +697,7 @@ $('#playlist').onclick = e => {
   else if (li.dataset.media) send({ type: 'media_play', id: li.dataset.media });
 };
 $('#inputs').onclick = e => {
-  const t = e.target.closest('.tile[data-key]'); if (!t) return;
+  const t = e.target.closest('.tile[data-key]'); if (!t || e.target.closest('.chsel')) return;
   const key = t.dataset.key, file = key.startsWith('file:');
   if (e.target.closest('[data-rm-input]')) return send({ type: 'input_remove', path: key.slice(5) });
   send(file ? { type: 'input_select', source: 'file', path: key.slice(5) } : { type: 'input_select', source: 'mic', device: Number(key.slice(4)) });

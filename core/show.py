@@ -58,6 +58,7 @@ class Show:
         self.input = {"source": "mic", "device": None}
         self.providers = {}               # name -> () -> dict, merged into every state message
         self.on_section = None            # called with the section name when Program changes
+        self.on_operator = None           # called with (song, slide) when a person moves the slides
         self.journal = None               # open session log while listening (training data)
 
         s = songlib.read_json(settings_path(), {})
@@ -146,6 +147,52 @@ class Show:
 
     def changed(self):
         self.publish(self.snapshot())
+        self._save_session()
+
+    # ---- crash recovery: what was on air comes back after a restart ------------------
+    SESSION_MAX_AGE = 30 * 60
+
+    def _session(self):
+        with self.lock:
+            return {"live": dict(self.live), "preview": dict(self.preview) if self.preview else None,
+                    "slide_hidden": self.slide_hidden, "black": self.black, "mode": self.mode,
+                    "media_layer": dict(self.media_layer) if self.media_layer else None,
+                    "props": dict(self.props), "message_on": self.message["on"],
+                    "stage_message_on": self.stage_message["on"],
+                    "listening": self.audio.get("mode") == "listen", "input": dict(self.input)}
+
+    def _save_session(self):
+        s = self._session()
+        if s != getattr(self, "_saved_session", None):
+            self._saved_session = s
+            try:
+                songlib.write_json(songlib.base() / "session.json", {**s, "saved_at": time.time()})
+            except OSError:
+                pass
+
+    def restore_session(self):
+        """After a crash or restart: put back what was on air (if it was recent). Returns the saved session."""
+        s = songlib.read_json(songlib.base() / "session.json", None)
+        if not s or time.time() - s.get("saved_at", 0) > self.SESSION_MAX_AGE:
+            return None
+        with self.lock:
+            live = s.get("live") or {}
+            if live.get("song") in self.songs and live.get("slide") is not None and self._valid(live["song"], live["slide"]):
+                self.live = live
+            p = s.get("preview")
+            if p and p.get("song") in self.songs and self._valid(p["song"], p["slide"]):
+                self.preview = p
+            self.slide_hidden, self.black = bool(s.get("slide_hidden")), bool(s.get("black"))
+            if s.get("mode") in ("manual", "assist", "auto"):
+                self.mode = s["mode"]
+            ml = s.get("media_layer")
+            self.media_layer = ml if ml and self._media(ml.get("id")) else None
+            props = s.get("props") or {}
+            self.props = {"logo": bool(props.get("logo")), "timer": props.get("timer") if self._timer(props.get("timer")) else None}
+            self.message["on"] = bool(s.get("message_on")) and bool(self.message["text"])
+            self.stage_message["on"] = bool(s.get("stage_message_on")) and bool(self.stage_message["text"])
+        self.say("Restored the show after a restart", "warn")
+        return s
 
     def library_changed(self):
         self.publish(self.library_snapshot())
@@ -196,6 +243,8 @@ class Show:
                 self.say(f"Cue saved: slide {slide + 1} at {int(t // 60)}:{int(t % 60):02d}", "rec")
             section = songlib.flat(song)[slide]["section"]
         self.event("slide", song=song_id, slide=slide, by=by)
+        if by != "auto" and self.on_operator:
+            self.on_operator(song_id, slide)  # the AI takes the operator's position as the truth
         if self.on_section:
             self.on_section(section)      # lighting follows the section
         self.changed()
@@ -213,15 +262,20 @@ class Show:
         if p:
             self.go(p["song"], p["slide"], by="take-ai" if p["by"] == "ai" else "operator")
 
-    def ai_slide(self, song_id, slide, why=""):
+    AUTO_MIN = 0.7      # in Auto, a jump (anything but the next slide) below this only stages Preview
+
+    def ai_slide(self, song_id, slide, why="", confidence=1.0):
         """The engine thinks this slide should be showing now."""
         with self.lock:
             mode = self.mode
             already = self.live == {"song": song_id, "slide": slide} and not self.slide_hidden
-        self.event("ai", song=song_id, slide=slide, why=why, mode=mode)
+            next_one = self.live["song"] == song_id and self.live["slide"] is not None and slide == self.live["slide"] + 1
+        self.event("ai", song=song_id, slide=slide, why=why, mode=mode, confidence=round(confidence, 2))
         if already:
             return
-        if mode == "auto":
+        if mode == "auto" and not next_one and confidence < self.AUTO_MIN:
+            self.set_preview(song_id, slide, by="ai")      # not sure enough to put it on screen
+        elif mode == "auto":
             self.go(song_id, slide, by="auto")
         elif mode == "assist":
             self.set_preview(song_id, slide, by="ai")      # the operator presses Take
@@ -386,12 +440,14 @@ class Show:
         self.changed()
 
     # ---- inputs -------------------------------------------------------
-    def select_input(self, source, device=None, path=None):
+    def select_input(self, source, device=None, path=None, channel=None):
         with self.lock:
             if source == "file" and path in self.files:
                 self.input = {"source": "file", "path": path}
             elif source == "mic":
-                self.input = {"source": "mic", "device": device}
+                d = next((d for d in self.devices if d["id"] == device), None)
+                ch = channel if isinstance(channel, int) and d and 0 <= channel < d["channels"] else None
+                self.input = {"source": "mic", "device": device, "channel": ch, "name": d["name"] if d else None}
         self.changed()
 
     def add_file(self, path):

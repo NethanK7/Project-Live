@@ -170,6 +170,18 @@ class LyricTracker:
     def prompt(self):
         return self.index.prompt(self.song, self.slide) if self.song else None
 
+    def place(self, song_id, slide):
+        """The operator moved the slides: believe them."""
+        if song_id not in self.index.songs:
+            return
+        if song_id != self.song:
+            self._start(song_id)
+        n = len(self.belief)
+        if 0 <= slide < n:
+            self.belief = np.full(n, 0.02 / n)
+            self.belief[slide] += 0.98
+            self.slide, self.misses = slide, 0
+
     def _start(self, sid):
         n = self.index.songs[sid]["n"]
         self.song, self.slide, self.votes, self.misses = sid, None, {}, 0

@@ -74,6 +74,16 @@ rm -rf ~/Library/Application\ Support/com.projectlive.desktop/venv
 The next launch runs setup again. You can also delete `python/` and
 `~/Library/Caches/com.projectlive.desktop` to free all the space.
 
+## Engine watchdog
+
+If the engine stops unexpectedly while the app is open (a crash, or the process
+is killed), the app starts it again. It uses the same command and environment and
+skips setup. The windows stay open and reconnect by themselves. Restarts wait 1 s,
+then 2 s, then 5 s, then 10 s each time, and every restart is written to
+`engine.log`. After 5 restarts within 2 minutes the app gives up and shows an
+error with the last lines of `engine.log`. Quitting the app never triggers a
+restart.
+
 ## Environment variables
 
 `PL_PORT` (default 8765), `PL_ROOT`, `PL_LIBRARY`, `PL_NO_MONITOR=1` (do not open
