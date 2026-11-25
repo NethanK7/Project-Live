@@ -1,0 +1,37 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Project Live</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0e1014; color: #e8eaef;
+    font: 13px -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+    -webkit-user-select: none; user-select: none; cursor: default; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 10px; padding: 0 28px; box-sizing: border-box; text-align: center; }
+  img { width: 64px; height: 64px; }
+  h1 { font-size: 17px; font-weight: 600; margin: 4px 0 0; }
+  .row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #2a2f3a;
+    border-top-color: #e8eaef; animation: spin 0.9s linear infinite; flex: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #headline { font-weight: 500; }
+  #note { color: #9aa1ad; max-width: 360px; line-height: 1.4; }
+  #detail { color: #6b7280; font: 11px ui-monospace, Menlo, monospace; height: 14px;
+    max-width: 380px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+</style>
+</head>
+<body>
+  <img src="icon.png" alt="">
+  <h1>Project Live</h1>
+  <div class="row"><div class="spin"></div><span id="headline">Setting up Project Live…</span></div>
+  <div id="note">This happens once and needs the internet. It can take a few minutes.</div>
+  <div id="detail"></div>
+  <script>
+    window.setStatus = (headline, detail) => {
+      document.getElementById('headline').textContent = headline;
+      document.getElementById('detail').textContent = detail || '';
+    };
+  </script>
+</body>
+</html>

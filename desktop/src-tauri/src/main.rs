@@ -2,11 +2,13 @@
 // Starts the Python core, then opens the operator window and the output screens.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::io::{Read, Write};
+use std::collections::VecDeque;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread::sleep;
 use std::time::Duration;
@@ -17,15 +19,27 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 const INIT_JS: &str = include_str!("init.js");
 const BACKGROUND: tauri::window::Color = tauri::window::Color(0x0e, 0x10, 0x14, 0xff);
 
-/// The Python core. Global so every exit path (quit, signal) can reach it.
+/// The Python core (or, during first-launch setup, `uv sync`).
+/// Global so every exit path (quit, signal) can reach it.
 static CORE: Mutex<Option<Child>> = Mutex::new(None);
+/// Set once the app is quitting, so a dying engine is not reported as an error.
+static EXITING: AtomicBool = AtomicBool::new(false);
 
 fn port() -> u16 {
     std::env::var("PL_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8765)
 }
 
-/// The repo folder that holds `core/`, found once at startup by `find_root`.
+/// The folder that holds `core/` (repo or bundled copy), found once at startup by `find_root`.
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
+
+/// Where the engine comes from.
+enum Engine {
+    /// A Project Live repo checkout: run its `.venv` (or `uv run`), like in development.
+    Repo(PathBuf),
+    /// The engine source bundled inside the app (Contents/Resources/engine).
+    /// Its Python environment lives in the app's data folder, created on first launch.
+    Bundled(PathBuf),
+}
 
 fn is_root(dir: &Path) -> bool {
     dir.join("core").join("server.py").is_file()
@@ -36,19 +50,35 @@ fn saved_root_file(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_config_dir().ok().map(|d| d.join("root.txt"))
 }
 
-/// The Project Live folder: `PL_ROOT`, else where this was compiled from,
-/// else the folder picked last time, else ask the user to pick it (and remember it).
-fn find_root(app: &AppHandle) -> Result<PathBuf, String> {
-    let mut candidates = Vec::new();
-    if let Some(p) = std::env::var_os("PL_ROOT").filter(|p| !p.is_empty()) {
-        candidates.push(PathBuf::from(p));
+/// The engine source shipped inside the app bundle, if there is one.
+fn bundled_root(app: &AppHandle) -> Option<PathBuf> {
+    app.path().resource_dir().ok().map(|d| d.join("engine")).filter(|d| is_root(d))
+}
+
+/// Where the engine is: `PL_ROOT`, else (dev builds only) the repo this was compiled from,
+/// else the copy bundled in the app, else the folder picked last time,
+/// else ask the user to pick it (and remember it).
+fn find_root(app: &AppHandle) -> Result<Engine, String> {
+    let repo = |p: PathBuf| p.canonicalize().map(Engine::Repo).map_err(|e| e.to_string());
+    if let Some(p) = std::env::var_os("PL_ROOT").filter(|p| !p.is_empty()).map(PathBuf::from) {
+        if is_root(&p) {
+            return repo(p);
+        }
     }
-    candidates.push(PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")));
+    if cfg!(debug_assertions) {
+        let compiled_from = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+        if is_root(&compiled_from) {
+            return repo(compiled_from);
+        }
+    }
+    if let Some(bundled) = bundled_root(app) {
+        return Ok(Engine::Bundled(bundled));
+    }
     if let Some(saved) = saved_root_file(app).and_then(|f| std::fs::read_to_string(f).ok()) {
-        candidates.push(PathBuf::from(saved.trim()));
-    }
-    if let Some(found) = candidates.into_iter().find(|d| is_root(d)) {
-        return found.canonicalize().map_err(|e| e.to_string());
+        let saved = PathBuf::from(saved.trim());
+        if is_root(&saved) {
+            return repo(saved);
+        }
     }
 
     app.dialog()
@@ -69,7 +99,7 @@ fn find_root(app: &AppHandle) -> Result<PathBuf, String> {
                 let _ = std::fs::create_dir_all(file.parent().unwrap());
                 let _ = std::fs::write(&file, picked.to_string_lossy().as_bytes());
             }
-            return picked.canonicalize().map_err(|e| e.to_string());
+            return repo(picked);
         }
         app.dialog()
             .message(format!("{} is not the Project Live folder (it has no core/server.py). Please choose again.", picked.display()))
@@ -80,7 +110,13 @@ fn find_root(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn start_core(app: &AppHandle) -> Result<(), String> {
-    let root = find_root(app)?;
+    match find_root(app)? {
+        Engine::Repo(root) => start_repo_core(root),
+        Engine::Bundled(root) => start_bundled_core(app, root),
+    }
+}
+
+fn start_repo_core(root: PathBuf) -> Result<(), String> {
     let _ = ROOT.set(root.clone());
     let port = port().to_string();
     let venv_python = root.join(".venv").join("bin").join("python");
@@ -105,6 +141,208 @@ fn start_core(app: &AppHandle) -> Result<(), String> {
     let child = cmd.spawn().map_err(|e| format!("Could not start the engine: {e}"))?;
     *CORE.lock().unwrap() = Some(child);
     Ok(())
+}
+
+/// Folders the bundled engine uses. The .app itself is never written to.
+struct Dirs {
+    /// ~/Library/Application Support/com.projectlive.desktop: `venv/` and `python/`.
+    data: PathBuf,
+    /// ~/Library/Caches/com.projectlive.desktop: uv's download cache and Python bytecode.
+    cache: PathBuf,
+    /// ~/Library/Logs/com.projectlive.desktop: setup.log and engine.log.
+    logs: PathBuf,
+}
+
+impl Dirs {
+    fn new(app: &AppHandle) -> Result<Self, String> {
+        let p = app.path();
+        let dirs = Dirs {
+            data: p.app_data_dir().map_err(|e| e.to_string())?,
+            cache: p.app_cache_dir().map_err(|e| e.to_string())?,
+            logs: p.app_log_dir().map_err(|e| e.to_string())?,
+        };
+        for d in [&dirs.data, &dirs.cache, &dirs.logs] {
+            std::fs::create_dir_all(d).map_err(|e| format!("Could not create {}: {e}", d.display()))?;
+        }
+        Ok(dirs)
+    }
+    fn venv(&self) -> PathBuf {
+        self.data.join("venv")
+    }
+    /// Records what the venv was built from; when it differs, setup runs again.
+    fn marker(&self) -> PathBuf {
+        self.venv().join(".project-live-setup")
+    }
+}
+
+/// The uv binary shipped next to the app's executable (Contents/MacOS/uv).
+fn bundled_uv() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let uv = exe.parent().map(|d| d.join("uv")).filter(|p| p.is_file());
+    uv.ok_or_else(|| "The app is missing its uv tool (Contents/MacOS/uv).".into())
+}
+
+/// Same environment for setup and for the engine: everything uv and Python touch
+/// lives in the app's own folders, and nothing from the user's own Python setup leaks in.
+fn bundled_env(cmd: &mut Command, root: &Path, dirs: &Dirs) {
+    for var in ["VIRTUAL_ENV", "PYTHONHOME", "PYTHONPATH", "CONDA_PREFIX", "UV_PYTHON", "UV_SYSTEM_PYTHON", "UV_OFFLINE"] {
+        cmd.env_remove(var);
+    }
+    if let Ok(v) = std::fs::read_to_string(root.join("python-version")) {
+        cmd.env("UV_PYTHON", v.trim());
+    }
+    cmd.current_dir(root)
+        .env("UV_PROJECT_ENVIRONMENT", dirs.venv())
+        .env("UV_PYTHON_INSTALL_DIR", dirs.data.join("python"))
+        .env("UV_PYTHON_PREFERENCE", "only-managed")
+        .env("UV_PYTHON_DOWNLOADS", "automatic")
+        .env("UV_CACHE_DIR", dirs.cache.join("uv"))
+        .env("UV_NO_CONFIG", "1")
+        .env("UV_NO_PROGRESS", "1")
+        .env("NO_COLOR", "1")
+        .env("PYTHONPYCACHEPREFIX", dirs.cache.join("pycache"))
+        .process_group(0);
+}
+
+fn setup_stamp(root: &Path) -> Result<String, String> {
+    let lock = std::fs::read_to_string(root.join("uv.lock")).map_err(|e| format!("Could not read uv.lock: {e}"))?;
+    let python = std::fs::read_to_string(root.join("python-version")).unwrap_or_default();
+    Ok(format!("python={}\n{lock}", python.trim()))
+}
+
+fn start_bundled_core(app: &AppHandle, root: PathBuf) -> Result<(), String> {
+    let _ = ROOT.set(root.clone());
+    let dirs = Dirs::new(app)?;
+    let stamp = setup_stamp(&root)?;
+    let python = dirs.venv().join("bin").join("python");
+    let ready = python.is_file() && std::fs::read_to_string(dirs.marker()).ok().as_deref() == Some(stamp.as_str());
+    if !ready {
+        show_setup(app);
+        run_setup(&root, &dirs)?;
+        std::fs::write(dirs.marker(), &stamp).map_err(|e| format!("Could not write the setup marker: {e}"))?;
+        setup_status("Starting the engine…", "");
+    }
+
+    let log_path = dirs.logs.join("engine.log");
+    let log = std::fs::File::create(&log_path).map_err(|e| format!("Could not create {}: {e}", log_path.display()))?;
+    let log_err = log.try_clone().map_err(|e| e.to_string())?;
+    let mut cmd = Command::new(python);
+    cmd.args(["-m", "core.server", "--port", &port().to_string()]);
+    bundled_env(&mut cmd, &root, &dirs);
+    cmd.stdin(Stdio::null()).stdout(log).stderr(log_err);
+    let child = cmd.spawn().map_err(|e| format!("Could not start the engine: {e}"))?;
+    let _ = ENGINE_LOG.set(log_path);
+    *CORE.lock().unwrap() = Some(child);
+    Ok(())
+}
+
+/// `uv sync`: downloads Python and the engine's packages into the app's data folder.
+/// Its output goes to setup.log and the last line to the setup window.
+fn run_setup(root: &Path, dirs: &Dirs) -> Result<(), String> {
+    let log_path = dirs.logs.join("setup.log");
+    let mut log = std::fs::File::create(&log_path).map_err(|e| format!("Could not create {}: {e}", log_path.display()))?;
+    let mut cmd = Command::new(bundled_uv()?);
+    cmd.args(["sync", "--frozen", "--no-dev", "--no-install-project"]);
+    bundled_env(&mut cmd, root, dirs);
+    cmd.stdin(Stdio::null())
+        .stdout(log.try_clone().map_err(|e| e.to_string())?)
+        .stderr(Stdio::piped());
+    let _ = writeln!(log, "$ uv sync --frozen --no-dev --no-install-project  (in {})", root.display());
+    let mut child = cmd.spawn().map_err(|e| format!("Could not run uv: {e}"))?;
+    let stderr = child.stderr.take().unwrap();
+    *CORE.lock().unwrap() = Some(child);
+
+    let mut tail: VecDeque<String> = VecDeque::new();
+    for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+        let _ = writeln!(log, "{line}");
+        let text = line.trim();
+        if text.is_empty() {
+            continue;
+        }
+        let headline = if text.contains("cpython") || text.contains("Python") {
+            "Downloading Python…"
+        } else if text.starts_with("Installed") || text.starts_with('+') {
+            "Installing…"
+        } else {
+            "Downloading the engine's packages…"
+        };
+        setup_status(headline, text);
+        if tail.len() == 12 {
+            tail.pop_front();
+        }
+        tail.push_back(text.to_string());
+    }
+    let status = loop {
+        let done = CORE.lock().unwrap().as_mut().map(|c| c.try_wait());
+        match done {
+            Some(Ok(Some(status))) => break Some(status),
+            Some(Ok(None)) => sleep(Duration::from_millis(50)),
+            _ => break None, // taken by kill_core: we are quitting
+        }
+    };
+    CORE.lock().unwrap().take();
+    match status {
+        Some(s) if s.success() => Ok(()),
+        _ => Err(format!(
+            "Project Live could not finish setting up (it needs the internet the first time).\n\n{}\n\nFull log: {}",
+            Vec::from(tail).join("\n"),
+            log_path.display()
+        )),
+    }
+}
+
+const SETUP_HTML: &str = include_str!("setup.html");
+const SETUP_ICON: &[u8] = include_bytes!("../icons/128x128@2x.png");
+
+fn show_setup(app: &AppHandle) {
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let url = WebviewUrl::CustomProtocol("plsetup://localhost/".parse().unwrap());
+        let built = WebviewWindowBuilder::new(&app2, "setup", url)
+            .title("Project Live")
+            .inner_size(440.0, 300.0)
+            .resizable(false)
+            .maximizable(false)
+            .center()
+            .background_color(BACKGROUND)
+            .build();
+        if let Err(e) = built {
+            eprintln!("could not open the setup window: {e}");
+        }
+    });
+    let _ = SETUP_APP.set(app.clone());
+}
+
+static SETUP_APP: OnceLock<AppHandle> = OnceLock::new();
+static ENGINE_LOG: OnceLock<PathBuf> = OnceLock::new();
+
+fn js_string(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '<' => out.push_str("\\u003c"),
+            c if (c as u32) < 0x20 => {}
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Updates the setup window, if it is open.
+fn setup_status(headline: &str, detail: &str) {
+    let Some(window) = SETUP_APP.get().and_then(|a| a.get_webview_window("setup")) else { return };
+    let detail: String = detail.chars().take(120).collect();
+    let _ = window.eval(format!("window.setStatus && setStatus({}, {})", js_string(headline), js_string(&detail)));
+}
+
+fn close_setup(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("setup") {
+        let _ = window.destroy();
+    }
 }
 
 fn kill_core() {
@@ -143,12 +381,16 @@ fn health_ok() -> bool {
 }
 
 fn wait_for_core() -> Result<(), String> {
-    for _ in 0..150 {
+    // Generous: the first start after setup compiles every module.
+    for _ in 0..600 {
         if health_ok() {
             return Ok(());
         }
         if core_exited() {
-            return Err("The engine stopped while starting".into());
+            return Err(match ENGINE_LOG.get() {
+                Some(log) => format!("The engine stopped while starting.\n\nLog: {}", log.display()),
+                None => "The engine stopped while starting".into(),
+            });
         }
         sleep(Duration::from_millis(200));
     }
@@ -374,6 +616,11 @@ fn window_drag(window: tauri::WebviewWindow, double: bool) -> Result<(), String>
 }
 
 fn fail(app: &AppHandle, message: String) {
+    if EXITING.load(Ordering::SeqCst) {
+        return;
+    }
+    // The setup window stays open behind the dialog: closing the last window would quit
+    // the app before the dialog is shown. `exit` below closes it.
     app.dialog().message(message).title("Project Live").kind(MessageDialogKind::Error).blocking_show();
     app.exit(1);
 }
@@ -387,6 +634,15 @@ fn main() {
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        // The first-launch setup window's page (no web server is running yet).
+        .register_uri_scheme_protocol("plsetup", |_ctx, request| {
+            let (kind, body) = if request.uri().path() == "/icon.png" {
+                ("image/png", SETUP_ICON.to_vec())
+            } else {
+                ("text/html; charset=utf-8", SETUP_HTML.as_bytes().to_vec())
+            };
+            tauri::http::Response::builder().header("Content-Type", kind).body(body).unwrap()
+        })
         .invoke_handler(tauri::generate_handler![
             pick_audio,
             pick_media,
@@ -410,6 +666,7 @@ fn main() {
                         eprintln!("could not open the operator window: {e}");
                         return app.exit(1);
                     }
+                    close_setup(&app);
                     if app.available_monitors().map(|m| m.len() > 1).unwrap_or(false) {
                         let app = app.clone();
                         tauri::async_runtime::spawn(async move {
@@ -427,6 +684,7 @@ fn main() {
 
     app.run(|_app, event| {
         if matches!(event, RunEvent::Exit) {
+            EXITING.store(true, Ordering::SeqCst);
             kill_core();
         }
     });

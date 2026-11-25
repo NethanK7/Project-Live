@@ -45,7 +45,7 @@ LOST_MATCH = 0.60             # following: match quality below this means "lost"
 LOST_SEC = 6.0                # ... for this long
 EXPECT_BONUS = 0.85           # the next setlist song's cost is multiplied by this
 LEAD_SEC = 0.4                # show a slide this much before its cue
-LYRIC_EVERY = 2.0             # seconds between speech-model runs
+LYRIC_EVERY = 1.0             # seconds between speech-model runs (tuned on real recordings)
 LYRIC_WIN = 5.0               # seconds of audio each run hears
 
 _models, _models_lock = {}, threading.Lock()
@@ -407,7 +407,7 @@ class Listener:
             return show.changed()
         if self.lstate == "loading":                 # that was the model loading
             self.lstate = "ready"
-            show.say(f"Speech model ready ({self.model})", "ai")
+            show.say(f"Speech model ready ({self.model} on {'GPU' if get_transcriber(self.model).device != 'cpu' else 'CPU'})", "ai")
             return show.changed()
         self.heard = result
         if not result:

@@ -15,37 +15,48 @@ def index():
                        for t, _, text in SAMPLES])
 
 
-def test_names_song_and_slide_from_imperfect_text():
-    t = LyricTracker(index())
-    assert t.update("la la something unrelated entirely") is None
-    r = t.update("amazing grace how sweet the sound that saved a wretch")     # mid-slide, a word missing
-    assert r and r["song"] == "Amazing Grace" and r["slide"] == 0
-    assert t.update("how sweet the sound that saved a wretch like me") == \
-        {"song": "Amazing Grace", "slide": 1, "score": 100, "why": "previous slide finished"}
-    r = t.update("i once was lost but now i'm found was blind but now i see")   # "i'm" for "am"
-    assert r["slide"] == 2 and r["why"] == "previous slide finished"
+def feed(t, *windows):
+    """Feed windows; return the slide after each one."""
+    return [(t.update(w), t.slide)[1] for w in windows]
 
 
-def test_jumps_back_for_a_repeat_and_ignores_short_fragments():
+def test_names_song_and_follows_forward_from_imperfect_text():
     t = LyricTracker(index())
-    t.update("amazing grace how sweet the sound that saved a wretch like me")
-    t.update("through many dangers toils and snares")
-    assert t.slide == 4
-    assert t.update("and then amazing grace how sweet the sound") is None       # once could be an echo
-    r = t.update("the sound amazing grace how sweet the sound that saved")      # twice: the band went back
-    assert r["slide"] == 0
-    assert t.update("holy holy holy") is None                                 # too short to mean anything
+    assert t.update("la la something unrelated entirely") is None and t.song is None
+    feed(t, "amazing grace how sweet the sound", "amazing grace how sweet the sound that saved a wretch")
+    assert t.song == "Amazing Grace" and t.slide == 0
+    # "i'm" for "am", a word missing: still the next slide
+    assert feed(t, "i once was lost but now i'm found", "lost but now i'm found was blind but now i see")[-1] in (1, 2)
+    assert feed(t, "twas grace that taught my heart to fear", "grace that taught my heart to fear and grace")[-1] == 2
+
+
+def test_echoes_do_not_move_back_but_a_real_repeat_does():
+    t = LyricTracker(index())
+    feed(t, "amazing grace how sweet the sound", "amazing grace how sweet the sound that saved a wretch like me",
+         "i once was lost but now am found", "was blind but now i see")
+    here = t.slide
+    assert here >= 1
+    assert feed(t, "that saved a wretch like me")[-1] == here               # one window of old words: an echo
+    back = feed(t, "amazing grace how sweet the sound", "amazing grace how sweet the sound that saved",
+                "how sweet the sound that saved a wretch like me", "amazing grace how sweet the sound")
+    assert back[-1] == 0                                                    # the band really went back
+
+
+def test_short_or_unrelated_fragments_never_move_the_slide():
+    t = LyricTracker(index())
+    feed(t, "amazing grace how sweet the sound that saved a wretch like me", "amazing grace how sweet the sound")
+    here = t.slide
+    assert feed(t, "holy holy holy", "oh", "yeah", "the", "music playing loud")[-1] == here
     assert t.song == "Amazing Grace"
 
 
 def test_switches_song_after_the_old_one_stops_matching():
     t = LyricTracker(index())
-    t.update("amazing grace how sweet the sound that saved a wretch like me")
-    out = [t.update(x) for x in ("holy holy holy lord god almighty",
-                                 "early in the morning our song shall rise to thee",
-                                 "holy holy holy merciful and mighty",
-                                 "god in three persons blessed trinity holy holy holy all the saints adore thee")]
-    assert t.song == "Holy, Holy, Holy" and out[-1]["song"] == "Holy, Holy, Holy"
+    feed(t, "amazing grace how sweet the sound that saved a wretch like me", "amazing grace how sweet the sound")
+    feed(t, "holy holy holy lord god almighty", "early in the morning our song shall rise to thee",
+         "holy holy holy merciful and mighty", "god in three persons blessed trinity",
+         "holy holy holy all the saints adore thee", "casting down their golden crowns around the glassy sea")
+    assert t.song == "Holy, Holy, Holy" and t.slide is not None
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="uses the macOS speech synthesiser")

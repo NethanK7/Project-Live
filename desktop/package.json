@@ -7,8 +7,9 @@
   "scripts": {
     "dev": "tauri dev",
     "start": "tauri dev",
-    "build": "tauri build",
-    "build:debug": "tauri build --debug"
+    "build": "sh scripts/stage-engine.sh && tauri build --config src-tauri/tauri.release.conf.json",
+    "build:debug": "sh scripts/stage-engine.sh && tauri build --debug --config src-tauri/tauri.release.conf.json",
+    "stage-engine": "sh scripts/stage-engine.sh"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.0.0"

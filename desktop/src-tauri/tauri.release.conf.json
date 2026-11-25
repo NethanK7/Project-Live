@@ -1,0 +1,6 @@
+{
+  "bundle": {
+    "resources": { "staged/engine/": "engine/" },
+    "externalBin": ["staged/bin/uv"]
+  }
+}

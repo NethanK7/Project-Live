@@ -1,10 +1,15 @@
 """Lyric recognition: find the song and the slide from the words being sung.
 
 Transcriber  - a pretrained speech model (Whisper) turns a few seconds of
-               audio into text
-LyricIndex   - compares that text with the lyrics of the candidate songs
-LyricTracker - keeps the decision steady from one window to the next:
-               which song, which slide, and when to move on
+               audio into text. Singing over a band comes out as fragments
+               with mistakes ("you're late is the highest" for "your name is
+               the highest"), so everything after it is built for fragments.
+LyricIndex   - finds where a fragment fits in a song: the fragment is aligned
+               against every run of three consecutive slides, and the slide
+               where the fragment ENDS is where the singer is now
+LyricTracker - turns those hits into steady decisions: which song, which
+               slide, when a slide is finished, and when a jump back (a
+               repeated chorus) is real rather than an echo of old words
 
 No recording of the song is needed: typed lyrics are enough.
 """
@@ -13,10 +18,13 @@ import re
 import numpy as np
 from rapidfuzz import fuzz
 
-LINE_MIN_CHARS = 10          # shorter lines are too easy to match by accident
-LINE_OK = 80                 # a lyric line counts as "heard" at this score (0..100)
-SONG_OK = 86                 # ... and this is needed to name the song
-SONG_MARGIN = 8              # lead required over the best line of any other song
+MIN_CHARS = 12               # shorter fragments are too easy to match by accident
+MIN_WORDS = 3
+SPAN = 3                     # slides per alignment window
+ADVANCE_AT = 0.9             # fragment ends this far through a slide: the next one is due
+SONG_OK = 80                 # score needed to name a song (0..100) ...
+SONG_SURE = 90               # ... on one window; below this it takes two
+SONG_MARGIN = 6              # lead required over the best other song
 JUNK = {"thank you", "thanks for watching", "music", "you", "bye", "so", "oh", "applause"}
 MODELS = ("tiny.en", "base.en", "small.en")
 
@@ -26,19 +34,53 @@ def norm(text):
     return " ".join(re.findall(r"[a-z0-9']+", text.lower().replace("’", "'")))
 
 
+NEED_SHORT, NEED_MID, NEED_LONG = 92, 84, 76     # fragment < 18, < 28, longer (characters)
+
+
+def needed(heard):
+    """Score a fragment must reach: short fragments must match almost exactly."""
+    n = len(heard)
+    return NEED_SHORT if n < 18 else NEED_MID if n < 28 else NEED_LONG
+
+
 class Transcriber:
     """Speech to text with faster-whisper. Downloads the model on first use."""
 
     def __init__(self, model="base.en"):
         from faster_whisper import WhisperModel
-        self.model = WhisperModel(model, device="cpu", compute_type="int8")
+        self.name = model
+        # Apple Silicon GPU first (about 3x faster), then CPU.
+        for device, compute in (("mps", "float16"), ("cpu", "int8")):
+            try:
+                self.model = WhisperModel(model, device=device, compute_type=compute)
+                self.device = device
+                break
+            except Exception:
+                continue
+        else:
+            raise RuntimeError(f"Could not load the speech model {model}")
 
-    def text(self, y16k):
+    def text(self, y16k, prompt=None):
+        try:
+            return self._text(y16k, prompt)
+        except Exception:
+            if self.device == "cpu":
+                raise
+            # The GPU backend failed mid-service: carry on with the CPU.
+            from faster_whisper import WhisperModel
+            self.model = WhisperModel(self.name, device="cpu", compute_type="int8")
+            self.device = "cpu"
+            return self._text(y16k, prompt)
+
+    def _text(self, y16k, prompt=None):
         segments, _ = self.model.transcribe(
             np.asarray(y16k, dtype=np.float32), language="en", beam_size=1, temperature=0.0,
-            condition_on_previous_text=False, without_timestamps=True, vad_filter=False)
+            condition_on_previous_text=False, without_timestamps=True, vad_filter=False,
+            initial_prompt=prompt or None)
+        # Singing over a band often gets a high "no speech" score even when the
+        # words are right, so trust the model's word confidence instead.
         parts = [s.text for s in segments
-                 if s.no_speech_prob < 0.7 and s.avg_logprob > -1.3 and s.compression_ratio < 2.4]
+                 if s.compression_ratio < 2.4 and (s.avg_logprob > -1.0 or (s.no_speech_prob < 0.5 and s.avg_logprob > -1.3))]
         text = norm(re.sub(r"[\[(♪].*?[\])♪]", " ", " ".join(parts)))
         return "" if text in JUNK else text
 
@@ -52,50 +94,99 @@ class LyricIndex:
     def __init__(self, songs):
         self.songs = {}
         for s in songs:
-            lines = []                                  # (slide, is_last_line_of_slide, text)
-            for i, slide in enumerate(s["slides"]):
-                parts = [p for p in (norm(l) for l in slide.splitlines()) if p]
-                for j, p in enumerate(parts):
-                    lines.append((i, j == len(parts) - 1, p))
-            self.songs[s["song_id"]] = {"title": s["title"], "n": len(s["slides"]), "lines": lines}
+            slides = [norm(t) for t in s["slides"]]
+            windows = []                            # (first slide, text, [(slide, start, end) offsets])
+            for i in range(len(slides)):
+                parts, pos, text = [], 0, []
+                for j in range(i, min(len(slides), i + SPAN)):
+                    if not slides[j]:
+                        continue
+                    parts.append((j, pos, pos + len(slides[j])))
+                    text.append(slides[j])
+                    pos += len(slides[j]) + 1
+                if parts:
+                    windows.append((i, " ".join(text), parts))
+            self.songs[s["song_id"]] = {"title": s["title"], "n": len(slides), "slides": slides, "windows": windows}
 
     def hits(self, song_id, heard):
-        """Lyric lines of one song found in the heard text:
-        [(end_pos, score, slide, is_last, complete)]."""
-        out = []
-        if len(heard) < LINE_MIN_CHARS:
+        """Places in one song where the fragment fits: {slide: (score, fraction through that slide)}."""
+        out = {}
+        if len(heard) < MIN_CHARS or len(heard.split()) < MIN_WORDS:
             return out
-        for slide, last, line in self.songs[song_id]["lines"]:
-            if len(line) < LINE_MIN_CHARS:
+        for _, text, parts in self.songs[song_id]["windows"]:
+            a = fuzz.partial_ratio_alignment(heard, text)
+            if not a or a.score < needed(heard):
                 continue
-            a = fuzz.partial_ratio_alignment(line, heard)
-            cover = (a.src_end - a.src_start) / len(line) if a else 0
-            if a and a.score >= LINE_OK and cover >= 0.8:
-                complete = a.score >= 88 and a.src_end >= len(line) - 2   # sung right to its end
-                out.append((a.dest_end, a.score, slide, last, complete))
+            end = a.dest_end if len(heard) <= len(text) else len(text)
+            for slide, s0, s1 in parts:
+                if s0 <= end - 1 < s1 + 1:
+                    frac = (end - s0) / max(1, s1 - s0)
+                    if a.score > out.get(slide, (0, 0))[0]:
+                        out[slide] = (a.score, min(1.0, frac))
+                    break
         return out
 
     def best_song(self, heard):
         """(song_id, score, margin) of the song whose lyrics fit the heard text best."""
-        scores = {sid: max((x[1] for x in self.hits(sid, heard)), default=0.0) for sid in self.songs}
+        scores = {sid: max((h[0] for h in self.hits(sid, heard).values()), default=0.0) for sid in self.songs}
         ranked = sorted(scores.items(), key=lambda kv: -kv[1])
         if not ranked or ranked[0][1] == 0:
             return None, 0.0, 0.0
         second = ranked[1][1] if len(ranked) > 1 else 0.0
         return ranked[0][0], ranked[0][1], ranked[0][1] - second
 
+    def prompt(self, song_id, slide, chars=200):
+        """Words the singer is about to sing, to help the speech model (Whisper's initial prompt)."""
+        s = self.songs[song_id]
+        start = max(0, slide or 0)
+        return " ".join(s["slides"][start:start + 3])[:chars]
+
 
 class LyricTracker:
-    """Feed it the text of each listening window; it reports song and slide."""
+    """Feed it the text of each listening window; it reports song and slide.
+
+    Position is tracked as a probability over the slides of the song (a hidden
+    Markov model). Each window the belief first moves the way songs move (most
+    likely stay, then step forward, rarely jump), then every slide is weighed
+    by how well the heard fragment fits it. One noisy window therefore cannot
+    move the slide far, a repeated chorus resolves to the copy nearest ahead,
+    and a real jump (the band goes back to verse 1) wins after a couple of
+    windows agree.
+    """
+
+    STAY, STEP, SKIP, JUMP = 0.55, 0.35, 0.05, 0.03   # per window (1 s)
+    SHOW = 0.55                                         # belief needed to change the slide
+    NO_FIT = 0.03                                       # weight of a slide the fragment does not fit
 
     def __init__(self, index, expected=None):
         self.index = index
-        self.expected = expected       # song the setlist expects next (easier to name)
+        self.expected = expected       # song the playlist expects next (easier to name)
         self.song = None
         self.slide = None
-        self.votes = {}                # song_id -> windows that pointed at it
+        self.belief = None
+        self.votes = {}                # song_id -> windows in a row that pointed at it
         self.misses = 0                # windows in a row with nothing from the current song
-        self.back = (None, 0)          # (slide, windows in a row) for a jump backwards
+
+    def prompt(self):
+        return self.index.prompt(self.song, self.slide) if self.song else None
+
+    def _start(self, sid):
+        n = self.index.songs[sid]["n"]
+        self.song, self.slide, self.votes, self.misses = sid, None, {}, 0
+        # Usually the song was just started; sometimes we join it halfway.
+        prior = 0.5 * np.exp(-np.arange(n) / 3.0) / np.exp(-np.arange(n) / 3.0).sum() + 0.5 / n
+        self.belief = prior / prior.sum()
+        texts = self.index.songs[sid]["slides"]
+        self.group = np.array([texts.index(t) for t in texts])   # identical slides share a group
+
+    def _predict(self):
+        b, n = self.belief, len(self.belief)
+        out = b * self.STAY
+        out[1:] += b[:-1] * self.STEP
+        out[2:] += b[:-2] * self.SKIP
+        out[-1] += b[-1] * (self.STEP + self.SKIP) + (b[-2] * self.SKIP if n > 1 else 0)   # the end stays the end
+        out += self.JUMP / n
+        self.belief = out / out.sum()
 
     def update(self, heard):
         """Returns None, or {"song", "slide", "score", "why"} when the slide should change."""
@@ -105,45 +196,45 @@ class LyricTracker:
         sid, score, margin = self.index.best_song(heard)
 
         if self.song is None or (sid and sid != self.song and self.misses >= 3):
-            # Naming the song: one very clear window, or two reasonable ones.
-            if not sid or score < SONG_OK or margin < SONG_MARGIN:
+            # Naming the song: one very clear window, or two agreeing ones.
+            if not sid or score < SONG_OK or (margin < SONG_MARGIN and sid != self.expected):
+                self.votes = {}
                 return None
-            self.votes[sid] = self.votes.get(sid, 0) + 1
-            if score < 93 and self.votes[sid] < 2 and sid != self.expected:
+            self.votes = {sid: self.votes.get(sid, 0) + 1}
+            if score < SONG_SURE and self.votes[sid] < 2 and sid != self.expected:
                 return None
-            self.song, self.slide, self.votes, self.misses = sid, None, {}, 0
+            self._start(sid)
 
         hits = self.index.hits(self.song, heard)
         if not hits:
             self.misses += 1
             return None
         self.misses = 0
-        # The line heard most recently wins. If the same words are on several
-        # slides (a repeated chorus), prefer the one nearest ahead of where we are.
-        latest = max(h[0] for h in hits)
-        recent = [h for h in hits if h[0] >= latest - 6]
-        cur = self.slide if self.slide is not None else -1
+        self._predict()
+        n = len(self.belief)
+        fit = np.full(n, self.NO_FIT)
+        for slide, (sc, frac) in hits.items():
+            w = np.exp((sc - 100) / 12.0)                # 100 -> 1, 88 -> 0.37, 76 -> 0.14
+            if frac >= ADVANCE_AT and slide + 1 < n and (self.slide is None or slide >= self.slide - 1):
+                fit[slide + 1] = max(fit[slide + 1], w)  # this slide is finished: the next one is due
+                w *= 0.5
+            fit[slide] = max(fit[slide], w)
+        self.belief = self.belief * fit
+        self.belief /= self.belief.sum()
 
-        def order(h):
-            ahead = h[2] - cur
-            return (0 if 0 <= ahead <= 1 else 1 if ahead > 1 else 2, abs(ahead), -h[1])
-
-        end, sc, slide, last, complete = min(recent, key=order)
-        if slide < cur:
-            # Windows overlap, so old words are heard twice. Going back (a repeated
-            # chorus) needs the line in the newest part of the window, twice in a row.
-            if end < 0.6 * len(heard):
-                return None
-            n = self.back[1] + 1 if self.back[0] == slide else 1
-            self.back = (slide, n)
-            if n < 2:
-                return None
-        self.back = (None, 0)
-        why = "heard a line of this slide"
-        # The last line of a slide was sung to its end: the next slide is due.
-        if last and complete and end >= len(heard) - 4 and slide + 1 < self.index.songs[self.song]["n"]:
-            slide, why = slide + 1, "previous slide finished"
-        if slide == self.slide:
+        # Slides with the same words are the same slide to the audience: decide on
+        # the group, then pick the copy the belief favours (nearest ahead on a tie).
+        mass = np.bincount(self.group, weights=self.belief, minlength=len(self.belief))
+        g = int(np.argmax(mass))
+        if mass[g] < self.SHOW:
             return None
-        self.slide = slide
-        return {"song": self.song, "slide": slide, "score": round(sc), "why": why}
+        members = np.flatnonzero(self.group == g)
+        cur = self.slide if self.slide is not None else -1
+        best = int(max(members, key=lambda i: (round(self.belief[i], 3), -abs(i - cur - 1))))
+        if best == self.slide or (self.slide is not None and self.group[self.slide] == g):
+            return None
+        why = "previous slide finished" if best - 1 in hits and hits[best - 1][1] >= ADVANCE_AT and best not in hits \
+            else "heard a line of this slide"
+        sc = hits.get(best, hits.get(best - 1, (0, 0)))[0]
+        self.slide = best
+        return {"song": self.song, "slide": best, "score": round(sc), "why": why, "belief": round(float(self.belief[best]), 2)}
