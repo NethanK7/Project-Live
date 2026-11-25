@@ -16,7 +16,7 @@ cd desktop && npm install        # Tauri desktop shell
 npm start                        # opens Project Live
 ```
 
-`npm run build` in `desktop/` makes `Project Live.app` and a `.dmg` in `desktop/src-tauri/target/release/bundle/`. See [Production status](#production-status) for what the bundled app still needs.
+`npm run build` in `desktop/` makes a standalone `Project Live.app` and `.dmg` in `desktop/src-tauri/target/release/bundle/`. The first launch on a new Mac sets up its own Python engine (about 50 s, needs the internet once); later launches start in under a second. See [desktop/README.md](desktop/README.md).
 
 No desktop shell? `uv run python -m core.server`, then open http://127.0.0.1:8765. The audience output is at `/audience` and the stage display at `/stage`.
 
@@ -93,24 +93,51 @@ OSC (turn it on in Settings › Remote control, default UDP 8000): `/pl/next`, `
 
 HTTP (this Mac only): `GET /api/next`, `/api/prev`, `/api/take`, `/api/black`, `/api/listen`, `/api/stop`, `/api/clear/<layer>`, `/api/mode/<mode>`, `/api/look/<Name>`, `/api/status`.
 
+## Built for a live service
+
+| Risk on the night | What Project Live does |
+|---|---|
+| The engine crashes | The desktop shell restarts it within seconds; the show comes back on the same slide, mode, layers and messages, and listening resumes. Windows reconnect by themselves |
+| The audio interface is unplugged or drops out | "Audio input lost" in the log, then it reconnects by device name every 2 s, and says when the input is back |
+| A noisy band mix | Pick one input of a multi-channel interface on its tile (for example the lead vocal from the desk) instead of the mix |
+| The AI is wrong | It only moves forward one slide by itself; a jump (repeat, skip, other song) on weak evidence is staged in Preview instead of going live. Any operator click becomes the AI's new position, so it never fights the operator |
+| A single misheard window | The lyric tracker keeps a probability over all slides (an HMM): one window cannot move the slide far, identical chorus slides resolve to the copy nearest ahead, and a real jump wins after a couple of windows agree |
+| Speech model on the GPU fails | It falls back to the CPU and carries on |
+
+## How well it follows real recordings
+
+`scripts/eval_lyrics.py` replays a recording exactly as the live listener hears it (5 s window every 1 s, same model and tracker), against the song plus distractor songs, and scores it against true line timings:
+
+```bash
+uv run python scripts/eval_lyrics.py "song.mp3"          # builds a reference from the recording itself
+```
+
+Measured on two studio recordings with a full band (no isolated vocal), base.en on the Apple GPU (0.1 s per window):
+
+| Recording | Song named | Right words on screen | Slide change timing | Wrong changes |
+|---|---|---|---|---|
+| Holy Forever (worship, 27 slides) | 4 s after the first line | 64% of the time | median +0.3 s | 0 of 26 |
+| Paint My Love (ballad, 15 slides) | 3 s after the first line | 72% of the time | median −2.1 s | 1 of 13 |
+
+What moved the numbers: windows every 1 s instead of 2 s (+17 points on Holy Forever), the HMM tracker (wrong changes 3 → 0 on Holy Forever), and comparing the words on screen rather than slide numbers (a repeated chorus is the same slide to the audience). Feeding the model the upcoming lyrics made it worse (hallucinated lines), and the larger small.en model did not help on average. The rest of the gap is the speech model mishearing sung words over a full band; a direct vocal feed from the desk is the biggest real-world improvement.
+
 ## Tests
 
 ```bash
 uv run pytest -q
 ```
 
-24 tests cover: tracking accuracy on synthetic performances, teach-then-follow end to end, show state (layers, Take, Assist and Auto, arrangements, playlists, timers, media, import), OSC parsing and UDP, Art-Net and sACN packet layout and sending, lighting fades and music reaction, lyric matching, real speech through Whisper, and lyric-driven Auto mode end to end. The speech tests use the macOS `say` voice and download the Whisper model on the first run.
+31 tests cover: tracking accuracy on synthetic performances, teach-then-follow end to end, show state (layers, Take, Assist and Auto, arrangements, playlists, timers, media, import), OSC parsing and UDP, Art-Net and sACN packet layout and sending, lighting fades and music reaction, the lyric tracker (forward flow, echoes, real repeats, song switching), real speech through Whisper, lyric-driven Auto mode end to end, crash restore, input channels, a dropped audio interface reconnecting, the Auto confidence gate, and operator clicks moving the AI. The speech tests use the macOS `say` voice and download the Whisper model on the first run.
 
-Research scripts from the earlier milestones: `scripts/eval_m1.py` (identification) and `scripts/simulate_live.py` (live tracking with plots).
+Research scripts: `scripts/eval_lyrics.py` (lyric following on real recordings), `scripts/eval_m1.py` (music identification) and `scripts/simulate_live.py` (music tracking with plots).
 
 ## Production status
 
-Works now: everything in the table above, verified on macOS (Apple Silicon) with synthetic and spoken audio.
+Works now: everything above, verified on macOS (Apple Silicon) with synthetic audio, spoken audio and two real full-band recordings.
 
 Still to do before shipping to churches:
 
-1. **Bundle the engine.** The `.app` runs the Python engine from this repo folder (it asks for the folder if it can't find it). Shipping needs a self-contained Python sidecar, for example PyInstaller or `uv` with a relocatable Python inside the app.
-2. **Sign and notarise** the macOS app; build and test on Windows.
-3. **Real band validation.** Measure song-ID time, slide timing error and false advances on recorded services (the session logs are built for this), then train the decision classifier on them.
-4. **Integrations:** CCLI SongSelect, Planning Center, ProPresenter library import, NDI output, MIDI.
-5. **Languages:** the speech model is English only (`*.en`); multilingual Whisper models would cover other languages.
+1. **Sign and notarise** the macOS app (it is ad-hoc signed, so Gatekeeper asks once on another Mac); build and test on Windows.
+2. **Live-band validation.** Run it at rehearsals with a vocal feed, measure with the session logs (`sessions/*.jsonl`), then train the decision classifier on them.
+3. **Integrations:** CCLI SongSelect, Planning Center, ProPresenter library import, NDI output, MIDI.
+4. **Languages:** the speech model is English only (`*.en`); multilingual Whisper models would cover other languages.
