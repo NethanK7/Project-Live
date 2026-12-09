@@ -113,6 +113,8 @@ def test_auto_only_puts_confident_changes_on_screen(lib):
     assert show.live["slide"] == 3
     show.ai_slide("amazing-grace", 0, confidence=0.6)     # a jump back on weak evidence: Preview only
     assert show.live["slide"] == 3 and show.preview["slide"] == 0
+    show.ai_slide("amazing-grace", 2, confidence=0.95)    # one slide back, however sure: Preview only
+    assert show.live["slide"] == 3 and show.preview["slide"] == 2
 
 
 def test_operator_click_moves_the_lyric_tracker(lib):
