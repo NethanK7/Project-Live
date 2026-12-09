@@ -21,6 +21,7 @@ import numpy as np
 from . import songs as songlib
 
 FPS = 40
+FLASH_GAP = 1 / 3             # at most 3 flashes a second (photosensitive epilepsy guidance, e.g. Ofcom/WCAG)
 ARTNET_PORT, SACN_PORT = 6454, 5568
 
 LOOKS = [
@@ -91,6 +92,7 @@ class Lights:
         self.cur = np.zeros((n, 3))
         self.target = self._look_array("Ambient")
         self.energy, self.pulse, self.avg, self.peak, self.fed = 0.0, 0.0, 0.0, 1e-3, 0.0
+        self.last_flash = 0.0
         self.seq, self.sent, self.error = 0, 0, ""
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
@@ -125,7 +127,15 @@ class Lights:
     def on_section(self, section):
         """Called when the slide on Program changes."""
         if self.cfg["follow"] and section:
-            self.set_look(self.cfg["map"][section_kind(section)], by="section")
+            kind, was = section_kind(section), self.look
+            self.set_look(self.cfg["map"][kind], by="section")
+            if kind == "chorus" and self.look != was:
+                self._flash()                             # the band lifts into the chorus: hit it
+
+    def _flash(self):
+        now = time.monotonic()
+        if now - self.last_flash >= FLASH_GAP:
+            self.pulse, self.last_flash = 1.0, now
 
     # ---- settings -------------------------------------------------------
     def set(self, key, value):
@@ -169,7 +179,7 @@ class Lights:
         level = min(1.0, rms / self.peak)
         self.energy += (level - self.energy) * (0.6 if level > self.energy else 0.15)   # fast up, slow down
         if rms > 0.004 and rms > self.avg * 1.35:
-            self.pulse = 1.0                              # a hit: drum, strum, entry
+            self._flash()                                 # a hit: drum, strum, entry
         self.avg += (rms - self.avg) * 0.25
 
     # ---- engine ---------------------------------------------------------
