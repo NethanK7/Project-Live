@@ -47,6 +47,8 @@ EXPECT_BONUS = 0.85           # the next setlist song's cost is multiplied by th
 LEAD_SEC = 0.4                # show a slide this much before its cue
 LYRIC_EVERY = 1.0             # seconds between speech-model runs (tuned on real recordings)
 LYRIC_WIN = 5.0               # seconds of audio each run hears
+CLIP_AT = 0.98                # a sample this close to full scale counts as clipped
+CLIP_WARN = 5                 # clipped blocks within a few seconds before warning the operator
 
 _models, _models_lock = {}, threading.Lock()
 
@@ -124,6 +126,11 @@ class Listener:
             self.lyric_songs = [{"song_id": s["id"], "title": s["title"],
                                  "slides": [x["text"] for x in songlib.flat(s)]}
                                 for s in pool if s["text"].strip()] if listen and ai["lyrics"] else []
+        # The same song imported twice would tie with itself and never be named: keep the first copy.
+        first = {}
+        for s in self.lyric_songs:
+            first.setdefault(tuple(s["slides"]), s)
+        self.lyric_songs = list(first.values())
         if listen and not self.refs and not self.lyric_songs:
             raise ValueError("Nothing to listen for. Turn on Lyrics in the AI panel, or record a song (Teach)."
                              if not ai["lyrics"] else "Add songs with lyrics to the playlist first.")
@@ -132,6 +139,8 @@ class Listener:
 
         self.q, self._halt = queue.Queue(maxsize=4000), threading.Event()
         self.chroma, self.n, self.level, self.peak = StreamingChroma(), 0, 0.0, 0.0
+        self.clip_at, self.clip_hits, self.clip_warned = -10**6, 0, -10**6
+        self.asr_sec, self.slow_n, self.slow_warned = 0.0, 0, False
         self.rec, self.rec_song = [], song
         self.sync = source == "file" and not speed    # unpaced file (tests): identify inline
         self.ring = deque(maxlen=int(RING_SEC * FPS))
@@ -253,10 +262,11 @@ class Listener:
         self.peak = max(self.peak, rms)
         if self.on_level:
             self.on_level(rms)
+        self._check_clip(block)
         if self.mode == "monitor":
             if self.n % 2 == 0:
                 self.show.publish({"type": "live", "mode": "monitor", "input": self.input_key,
-                                   "level_db": round(20 * np.log10(self.level + 1e-6), 1)})
+                                   "level_db": round(20 * np.log10(self.level + 1e-6), 1), "clip": self._clipping()})
             return
         x = self.chroma.push(block)
         if self.mode == "record":
@@ -274,6 +284,20 @@ class Listener:
             self.show.changed()
         if self.n % 2 == 0:
             self._publish_live()
+
+    def _check_clip(self, block):
+        """A clipped input distorts the vocal and wrecks recognition: tell the operator to lower the gain."""
+        if float(np.abs(block).max()) < CLIP_AT:
+            return
+        self.clip_hits = self.clip_hits + 1 if self.n - self.clip_at < 3 * FPS else 1
+        self.clip_at = self.n
+        if self.clip_hits >= CLIP_WARN and self.n - self.clip_warned > 30 * FPS:
+            self.clip_warned = self.n
+            self.show.say("Input is clipping: lower the gain on the desk or interface", "warn")
+            self.show.changed()
+
+    def _clipping(self):
+        return self.n - self.clip_at < 2 * FPS
 
     # ---- listen: search -> identify -> follow ---------------------------
     def _expected(self):
@@ -404,6 +428,7 @@ class Listener:
             "lyric_song": self.ltrack.song if self.ltrack else None,
             "lyric_slide": self.ltrack.slide if self.ltrack else None,
             "confidence": round(float(self.ltrack.belief.max()), 2) if self.ltrack and self.ltrack.belief is not None else None,
+            "clip": self._clipping(), "asr_ms": round(self.asr_sec * 1000),
         })
 
     def operator_moved(self, song_id, slide):
@@ -415,7 +440,10 @@ class Listener:
     # ---- lyrics ---------------------------------------------------------
     def _transcribe(self, y):
         from scipy.signal import resample_poly
-        return get_transcriber(self.model).text(resample_poly(y, 320, 441))   # 22.05 kHz -> 16 kHz
+        t0 = time.monotonic()
+        text = get_transcriber(self.model).text(resample_poly(y, 320, 441))   # 22.05 kHz -> 16 kHz
+        self.asr_sec = time.monotonic() - t0
+        return text
 
     def _lyrics(self, block, loud):
         self.lring.append(block)
@@ -443,11 +471,20 @@ class Listener:
             self.lstate = "ready"
             show.say(f"Speech model ready ({self.model} on {'GPU' if get_transcriber(self.model).device != 'cpu' else 'CPU'})", "ai")
             return show.changed()
+        # Slower than real time means every decision arrives later: say so once, with the fix.
+        self.slow_n = self.slow_n + 1 if self.asr_sec > LYRIC_EVERY else 0
+        if self.slow_n >= 5 and not self.slow_warned:
+            self.slow_warned = True
+            show.say(f"Speech model is falling behind ({self.asr_sec:.1f} s per window): "
+                     "choose a smaller model in the AI panel", "warn")
+            show.changed()
         self.heard = result
         if not result:
             return
         r = self.ltrack.update(result)
-        show.event("heard", text=result, song=self.ltrack.song, slide=self.ltrack.slide)
+        show.event("heard", text=result, song=self.ltrack.song, slide=self.ltrack.slide,
+                   asr_ms=round(self.asr_sec * 1000), level_db=round(20 * np.log10(self.level + 1e-6), 1),
+                   **self.ltrack.stats)
         if not r:
             return
         title = next(s["title"] for s in self.lyric_songs if s["song_id"] == r["song"])
@@ -462,7 +499,8 @@ class Listener:
                 was = show.live["song"]
             if was != r["song"]:
                 show.say(f"Lyrics: “{title}” ({r['score']}% match)", "ai")
-        show.ai_slide(r["song"], r["slide"], why=f"lyrics: {r['why']}", confidence=r.get("belief", 1.0))
+        show.ai_slide(r["song"], r["slide"], why=f"lyrics: {r['why']}", confidence=r.get("belief", 1.0),
+                      evidence=self.ltrack.stats)
 
     # ---- session log -------------------------------------------------------
     def _open_journal(self):
