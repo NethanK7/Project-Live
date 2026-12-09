@@ -264,16 +264,19 @@ class Show:
 
     AUTO_MIN = 0.7      # in Auto, a jump (anything but the next slide) below this only stages Preview
 
-    def ai_slide(self, song_id, slide, why="", confidence=1.0):
+    def ai_slide(self, song_id, slide, why="", confidence=1.0, evidence=None):
         """The engine thinks this slide should be showing now."""
         with self.lock:
             mode = self.mode
             already = self.live == {"song": song_id, "slide": slide} and not self.slide_hidden
             next_one = self.live["song"] == song_id and self.live["slide"] is not None and slide == self.live["slide"] + 1
-        self.event("ai", song=song_id, slide=slide, why=why, mode=mode, confidence=round(confidence, 2))
+            # Singers do not go back one slide; similar words on neighbouring slides do. Real repeats jump further.
+            back_one = self.live["song"] == song_id and self.live["slide"] is not None and slide == self.live["slide"] - 1
+        self.event("ai", song=song_id, slide=slide, why=why, mode=mode, confidence=round(confidence, 2),
+                   next=next_one, shown=not already, **(evidence or {}))
         if already:
             return
-        if mode == "auto" and not next_one and confidence < self.AUTO_MIN:
+        if mode == "auto" and (back_one or (not next_one and confidence < self.AUTO_MIN)):
             self.set_preview(song_id, slide, by="ai")      # not sure enough to put it on screen
         elif mode == "auto":
             self.go(song_id, slide, by="auto")
