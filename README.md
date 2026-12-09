@@ -83,9 +83,9 @@ The library is kept in `~/Documents/Project Live`. Set `PL_LIBRARY` to use anoth
 | Return | Take (Preview → Program) |
 | 1–9 | Slide 1–9 of the open song |
 | Esc / ⇧Esc | Clear the lyrics / clear everything |
-| B · L · M | Fade to black · logo · stop media |
+| B · L · M · P | Fade to black · logo · stop media · drone pad |
 | ⌘L · ⌘N · ⌘F · ⌘, | Listen · new song · search · settings |
-| ⌘1–4 · ⌘\ | Inspector tabs · sidebar |
+| ⌘K · ⌘1–5 · ⌘\ | Command palette · Inspector tabs · sidebar |
 
 ## Remote control
 
@@ -103,6 +103,9 @@ HTTP (this Mac only): `GET /api/next`, `/api/prev`, `/api/take`, `/api/black`, `
 | The AI is wrong | It only moves forward one slide by itself; a jump (repeat, skip, other song) on weak evidence is staged in Preview instead of going live. Any operator click becomes the AI's new position, so it never fights the operator |
 | A single misheard window | The lyric tracker keeps a probability over all slides (an HMM): one window cannot move the slide far, identical chorus slides resolve to the copy nearest ahead, and a real jump wins after a couple of windows agree |
 | Speech model on the GPU fails | It falls back to the CPU and carries on |
+| The input gain is too hot | Clipping is detected on every audio block: the input tile turns red and the log says to lower the gain (clipped vocals wreck recognition) |
+| The Mac is too slow for the speech model | Each window's processing time shows in the AI panel; if it runs slower than real time for 5 windows, it says so and suggests a smaller model |
+| Music-reactive lights flash too fast | Flashes are capped at 3 a second (photosensitive epilepsy guidance), however busy the drums are |
 
 ## How well it follows real recordings
 
@@ -116,10 +119,10 @@ Measured on two studio recordings with a full band (no isolated vocal), base.en 
 
 | Recording | Song named | Right words on screen | Slide change timing | Wrong changes |
 |---|---|---|---|---|
-| Holy Forever (worship, 27 slides) | 4 s after the first line | 64% of the time | median +0.3 s | 0 of 26 |
-| Paint My Love (ballad, 15 slides) | 3 s after the first line | 72% of the time | median −2.1 s | 1 of 13 |
+| Holy Forever (worship, 27 slides) | 4 s after the first line | 67% of the time | median +1.5 s | 0 of 24 |
+| Paint My Love (ballad, 15 slides) | 3 s after the first line | 76% of the time | median +0.4 s | 0 of 12 |
 
-What moved the numbers: windows every 1 s instead of 2 s (+17 points on Holy Forever), the HMM tracker (wrong changes 3 → 0 on Holy Forever), and comparing the words on screen rather than slide numbers (a repeated chorus is the same slide to the audience). Feeding the model the upcoming lyrics made it worse (hallucinated lines), and the larger small.en model did not help on average. The rest of the gap is the speech model mishearing sung words over a full band; a direct vocal feed from the desk is the biggest real-world improvement.
+What moved the numbers: fitting the tracker's settings to these recordings with `scripts/tune_tracker.py` (64 → 67% and 72 → 76%, the wrong change gone; each song also improved when tuned only on the other), windows every 1 s instead of 2 s (+17 points on Holy Forever), the HMM tracker (wrong changes 3 → 0 on Holy Forever), and comparing the words on screen rather than slide numbers (a repeated chorus is the same slide to the audience). Feeding the model the upcoming lyrics made it worse (hallucinated lines), and the larger small.en model did not help on average. The rest of the gap is the speech model mishearing sung words over a full band; a direct vocal feed from the desk is the biggest real-world improvement.
 
 ## Tests
 
@@ -127,7 +130,16 @@ What moved the numbers: windows every 1 s instead of 2 s (+17 points on Holy For
 uv run pytest -q
 ```
 
-31 tests cover: tracking accuracy on synthetic performances, teach-then-follow end to end, show state (layers, Take, Assist and Auto, arrangements, playlists, timers, media, import), OSC parsing and UDP, Art-Net and sACN packet layout and sending, lighting fades and music reaction, the lyric tracker (forward flow, echoes, real repeats, song switching), real speech through Whisper, lyric-driven Auto mode end to end, crash restore, input channels, a dropped audio interface reconnecting, the Auto confidence gate, and operator clicks moving the AI. The speech tests use the macOS `say` voice and download the Whisper model on the first run.
+34 tests cover: tracking accuracy on synthetic performances, teach-then-follow end to end, show state (layers, Take, Assist and Auto, arrangements, playlists, timers, media, import), OSC parsing and UDP, Art-Net and sACN packet layout and sending, lighting fades and music reaction, the lyric tracker (forward flow, echoes, real repeats, song switching), real speech through Whisper, lyric-driven Auto mode end to end, crash restore, input channels, a dropped audio interface reconnecting, the Auto confidence gate, operator clicks moving the AI, the lighting flash cap, and session-log labelling and training. The speech tests use the macOS `say` voice and download the Whisper model on the first run.
+
+## Training the AI on your own services
+
+Every Listen session writes `sessions/*.jsonl`: each window's words, the tracker's evidence (belief, margin, fit score, speech-model time) and every AI and operator slide change.
+
+```bash
+uv run python scripts/train_decision.py           # label AI decisions by what the operator did next, train the go-live model
+uv run python scripts/tune_tracker.py results/eval  # fit the tracker's settings to recordings (made with eval_lyrics.py --save/--cache)
+```
 
 Research scripts: `scripts/eval_lyrics.py` (lyric following on real recordings), `scripts/eval_m1.py` (music identification) and `scripts/simulate_live.py` (music tracking with plots).
 
