@@ -64,6 +64,7 @@ def test_follows_sections_and_music(tmp_path, monkeypatch):
     for _ in range(30):
         lights.feed(0.0005)                                  # near silence
     quiet = lights.tick(0.02).sum()
+    lights.last_flash = 0.0                                  # the ticks above were 5 s of show time
     lights.feed(0.3)                                         # a loud hit
     assert lights.tick(0.02).sum() > quiet * 2
 
@@ -79,3 +80,15 @@ def test_artnet_is_really_sent(tmp_path, monkeypatch):
     lights.send()
     pkt = rx.recv(1024)
     assert pkt[:8] == b"Art-Net\0" and len(pkt) == 18 + 512 and lights.sent == 1
+
+
+def test_flashes_are_capped_at_three_a_second(tmp_path, monkeypatch):
+    L = make(tmp_path, monkeypatch)
+    flashes = 0
+    for i in range(110):                       # 10 s of a hit on every audio block (~11 a second)
+        L.pulse = 0.0
+        L.avg = 0.01
+        monkeypatch.setattr("core.lighting.time.monotonic", lambda i=i: 100 + i / 11)
+        L.feed(0.5)
+        flashes += L.pulse == 1.0
+    assert 25 <= flashes <= 31                 # 3 a second, never the 11 a second the music asks for
