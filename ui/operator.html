@@ -52,11 +52,14 @@
     </div>
   </div>
   <div class="spacer"></div>
+  <button class="btn cmdk" id="palBtn" title="Command palette (⌘K)"><svg class="ic sm"><use href="#i-search"/></svg><span>Search or run…</span><kbd>⌘K</kbd></button>
   <button class="btn listen-btn" id="listenBtn" title="Start or stop following the band (⌘L)"><span class="wave"><i></i><i></i><i></i><i></i></span><span id="listenLabel">Listen</span></button>
   <button class="btn" id="screensBtn" title="Audience and stage screens"><svg class="ic"><use href="#i-display"/></svg>Screens</button>
   <button class="btn plain icon" id="settingsBtn" title="Settings (⌘,)" aria-label="Settings"><svg class="ic"><use href="#i-gear"/></svg></button>
   <span id="conn" title="Connection to the engine"></span>
 </header>
+
+<div class="songbar" id="songBar" aria-label="Song position"></div>
 
 <div class="app">
   <aside class="sidebar" aria-label="Library">
@@ -128,7 +131,7 @@
   <aside class="inspector" aria-label="Inspector">
     <div class="insp-tabs">
       <div class="seg full" id="tabs" role="tablist">
-        <button data-v="show">Show</button><button data-v="messages">Messages</button><button data-v="lights">Lights</button><button data-v="ai">AI</button>
+        <button data-v="show">Show</button><button data-v="messages">Messages</button><button data-v="lights">Lights</button><button data-v="pad">Pad</button><button data-v="ai">AI</button>
       </div>
     </div>
     <div class="insp-body" id="insp"></div>
@@ -137,7 +140,7 @@
 
 <footer class="dock">
   <div class="inputs" id="inputs" aria-label="Audio inputs"></div>
-  <div class="status"><span class="pill" id="aiPill"><span class="dot"></span><span id="aiPillText">AI idle</span></span><span class="clock" id="clock"></span><span class="ver" id="ver"></span></div>
+  <div class="status"><span class="pill pad-pill" id="padPill" title="Ambient drone pad — click to toggle"><span class="dot"></span><span id="padPillText">Pad off</span></span><span class="pill" id="aiPill"><span class="dot"></span><span id="aiPillText">AI idle</span></span><span class="clock" id="clock"></span><span class="ver" id="ver"></span></div>
 </footer>
 
 <dialog id="songDlg"><form method="dialog" class="sheet" id="songForm">
@@ -175,6 +178,11 @@
   </div>
   <footer style="display:flex;justify-content:flex-end;padding:10px 16px;border-top:.5px solid var(--sep)"><button class="btn primary" id="setDone">Done</button></footer>
 </div></dialog>
+
+<dialog id="palDlg" class="palette" aria-label="Command palette">
+  <div class="pal-search"><svg class="ic"><use href="#i-search"/></svg><input id="palInput" placeholder="Type a command or search songs…" autocomplete="off" spellcheck="false" role="combobox" aria-controls="palList"><kbd>esc</kbd></div>
+  <ul id="palList" role="listbox"></ul>
+</dialog>
 
 <div id="popover" class="popover" hidden></div>
 <div id="toasts" aria-live="polite"></div>
