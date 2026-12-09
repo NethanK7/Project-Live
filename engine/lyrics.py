@@ -21,7 +21,7 @@ from rapidfuzz import fuzz
 MIN_CHARS = 12               # shorter fragments are too easy to match by accident
 MIN_WORDS = 3
 SPAN = 3                     # slides per alignment window
-ADVANCE_AT = 0.9             # fragment ends this far through a slide: the next one is due
+ADVANCE_AT = 0.97            # fragment ends this far through a slide: the next one is due (tuned, scripts/tune_tracker.py)
 SONG_OK = 80                 # score needed to name a song (0..100) ...
 SONG_SURE = 90               # ... on one window; below this it takes two
 SONG_MARGIN = 6              # lead required over the best other song
@@ -154,7 +154,7 @@ class LyricTracker:
     windows agree.
     """
 
-    STAY, STEP, SKIP, JUMP = 0.55, 0.35, 0.05, 0.03   # per window (1 s)
+    STAY, STEP, SKIP, JUMP = 0.65, 0.25, 0.05, 0.03   # per window (1 s), tuned on real recordings
     SHOW = 0.55                                         # belief needed to change the slide
     NO_FIT = 0.03                                       # weight of a slide the fragment does not fit
 
@@ -166,6 +166,7 @@ class LyricTracker:
         self.belief = None
         self.votes = {}                # song_id -> windows in a row that pointed at it
         self.misses = 0                # windows in a row with nothing from the current song
+        self.stats = {}                # last window's evidence, logged as training data
 
     def prompt(self):
         return self.index.prompt(self.song, self.slide) if self.song else None
@@ -218,6 +219,8 @@ class LyricTracker:
             self._start(sid)
 
         hits = self.index.hits(self.song, heard)
+        self.stats = {"hits": len(hits), "fit": round(max((h[0] for h in hits.values()), default=0.0), 1),
+                      "song_score": round(score, 1), "song_margin": round(margin, 1)}
         if not hits:
             self.misses += 1
             return None
@@ -238,6 +241,8 @@ class LyricTracker:
         # the group, then pick the copy the belief favours (nearest ahead on a tie).
         mass = np.bincount(self.group, weights=self.belief, minlength=len(self.belief))
         g = int(np.argmax(mass))
+        top2 = np.sort(mass)[-2:]
+        self.stats.update(conf=round(float(mass[g]), 3), margin=round(float(top2[-1] - top2[0]) if len(mass) > 1 else 1.0, 3))
         if mass[g] < self.SHOW:
             return None
         members = np.flatnonzero(self.group == g)
