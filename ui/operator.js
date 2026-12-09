@@ -48,11 +48,152 @@ const send = connect(onMessage, ok => {
 });
 
 const song = id => L.songs.find(s => s.id === id);
+
+// ---- ambient drone pad (Web Audio) ------------------------------------------------------
+const PAD_KEYS = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+const PAD_INDEX = { c: 0, 'c#': 1, db: 1, d: 2, 'd#': 3, eb: 3, e: 4, f: 5, 'f#': 6, gb: 6, g: 7, 'g#': 8, ab: 8, a: 9, 'a#': 10, bb: 10, b: 11 };
+const pad = {
+  on: false,
+  key: store.get('pad.key', 'C'),
+  follow: store.get('pad.follow', true),
+  vol: store.get('pad.vol', 0.45),
+  warmth: store.get('pad.warmth', 0.45),
+  lastAuto: null,
+  ctx: null, master: null, filter: null, voice: null,
+};
+
+function parseKey(raw, shift = 0) {
+  const m = String(raw || '').trim().match(/^([A-Ga-g][#b]?)/);
+  if (!m) return null;
+  const baseIdx = PAD_INDEX[m[1].toLowerCase()];
+  if (baseIdx == null) return null;
+  return PAD_KEYS[(baseIdx + (shift % 12) + 12) % 12];
+}
+
+function songPadTarget() {
+  const s = (S?.live?.song && song(S.live.song))
+    || (LV.mode === 'listen' && LV.song && song(LV.song))
+    || (LV.mode === 'listen' && LV.lyric_song && song(LV.lyric_song))
+    || (view.kind === 'song' && song(view.id));
+  if (!s || !s.key) return null;
+  const baseKey = parseKey(s.key, 0);
+  if (!baseKey) return null;
+  const shift = LV.mode === 'listen' && LV.status === 'following' && LV.song === s.id ? (LV.shift || 0) : 0;
+  return { baseKey, finalKey: parseKey(baseKey, shift), shift, songTitle: s.title };
+}
+
+function padCutoff() { return 240 + pad.warmth * 1350; }
+
+function ensurePadCtx() {
+  if (!pad.ctx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    pad.ctx = new AC();
+    pad.filter = pad.ctx.createBiquadFilter();
+    pad.filter.type = 'lowpass';
+    pad.filter.frequency.value = padCutoff();
+    pad.filter.Q.value = 0.7;
+    pad.master = pad.ctx.createGain();
+    pad.master.gain.value = pad.vol * 0.45;
+    // Gentle LFO breathing on the filter
+    const lfo = pad.ctx.createOscillator();
+    const lfoGain = pad.ctx.createGain();
+    lfo.frequency.value = 0.11;
+    lfoGain.gain.value = 65;
+    lfo.connect(lfoGain).connect(pad.filter.frequency);
+    lfo.start();
+    pad.filter.connect(pad.master).connect(pad.ctx.destination);
+  }
+  if (pad.ctx.state === 'suspended') pad.ctx.resume();
+}
+
+function startPadVoice(keyName) {
+  ensurePadCtx();
+  const idx = PAD_KEYS.indexOf(keyName);
+  const f0 = 130.8128 * Math.pow(2, (idx >= 0 ? idx : 0) / 12); // C3..B3
+  const now = pad.ctx.currentTime;
+  const vGain = pad.ctx.createGain();
+  vGain.gain.setValueAtTime(0.0001, now);
+  vGain.gain.linearRampToValueAtTime(1.0, now + 1.4);
+  vGain.connect(pad.filter);
+
+  const specs = [
+    [f0 / 2, 'sine', 0, 0.42],          // sub root
+    [f0, 'sawtooth', -7, 0.16],         // warm root -
+    [f0, 'sawtooth', 7, 0.16],          // warm root +
+    [f0 * 1.4983, 'triangle', 3, 0.22], // fifth
+    [f0 * 2, 'sine', -4, 0.15],         // octave shimmer
+  ];
+  const oscs = specs.map(([freq, type, detune, gain]) => {
+    const o = pad.ctx.createOscillator();
+    const g = pad.ctx.createGain();
+    o.type = type; o.frequency.value = freq; o.detune.value = detune;
+    g.gain.value = gain;
+    o.connect(g).connect(vGain);
+    o.start(now);
+    return o;
+  });
+  return { gain: vGain, oscs };
+}
+
+function stopPadVoice(voice, fadeSec = 1.4) {
+  if (!voice || !pad.ctx) return;
+  const now = pad.ctx.currentTime;
+  voice.gain.gain.cancelScheduledValues(now);
+  voice.gain.gain.setValueAtTime(Math.max(0.0001, voice.gain.gain.value), now);
+  voice.gain.gain.linearRampToValueAtTime(0.0001, now + fadeSec);
+  setTimeout(() => {
+    voice.oscs.forEach(o => { try { o.stop(); o.disconnect(); } catch (_) {} });
+    try { voice.gain.disconnect(); } catch (_) {}
+  }, (fadeSec + 0.15) * 1000);
+}
+
+function renderPadStatus() {
+  const pill = $('#padPill');
+  if (!pill) return;
+  pill.classList.toggle('on', pad.on);
+  $('#padPillText').textContent = pad.on ? `Pad · ${pad.key}` : 'Pad off';
+}
+
+function setPadKey(k) {
+  if (!PAD_KEYS.includes(k)) return;
+  const changed = pad.key !== k;
+  pad.key = k;
+  store.set('pad.key', k);
+  if (pad.on && (changed || !pad.voice)) {
+    if (pad.voice) stopPadVoice(pad.voice, 1.5);
+    pad.voice = startPadVoice(k);
+  }
+  renderPadStatus();
+  if (tab === 'pad') renderInspector();
+}
+
+function togglePad() {
+  pad.on = !pad.on;
+  if (pad.on) {
+    ensurePadCtx();
+    pad.master.gain.setTargetAtTime(pad.vol * 0.45, pad.ctx.currentTime, 0.05);
+    pad.voice = startPadVoice(pad.key);
+  } else {
+    stopPadVoice(pad.voice, 1.1);
+    pad.voice = null;
+  }
+  renderPadStatus();
+  if (tab === 'pad') renderInspector();
+}
+
+function syncPadAuto() {
+  if (!pad.follow) return;
+  const t = songPadTarget();
+  if (t && t.finalKey && t.finalKey !== pad.lastAuto) {
+    pad.lastAuto = t.finalKey;
+    if (t.finalKey !== pad.key) setPadKey(t.finalKey);
+  }
+}
 const mediaItem = id => L.media.find(m => m.id === id);
 const activePl = () => L.playlists.lists.find(p => p.id === L.playlists.active) || L.playlists.lists[0];
 
 function onMessage(m) {
-  if (m.type === 'library') { L = m; if (!S) return; renderSidebar(); renderDoc(); renderInspector(); }
+  if (m.type === 'library') { L = m; if (!S) return; renderSidebar(); renderDoc(); renderInspector(); renderSongBar(); }
   else if (m.type === 'state') { S = m; onState(); }
   else if (m.type === 'live') { LV = m; renderLive(); }
   else if (m.type === 'lights') { RGB = m.rgb; renderRig(); }
@@ -68,7 +209,7 @@ function onState() {
       && (newest.kind === 'warn')) toast(newest.text, 'warn');
   lastLog = newest || lastLog || {};
   $('#ver').textContent = `v${S.version || ''}`;
-  renderToolbar(); renderSidebar(); renderDoc(); renderMonitors(); renderInspector(); renderDock(); renderLive();
+  renderToolbar(); renderSongBar(); renderSidebar(); renderDoc(); renderMonitors(); renderInspector(); renderDock(); renderLive(); syncPadAuto();
 }
 
 // ---- toolbar ----------------------------------------------------------------------
@@ -76,6 +217,42 @@ function renderToolbar() {
   $$('#mode button').forEach(b => b.classList.toggle('sel', b.dataset.v === S.mode));
   $$('#clickTarget button').forEach(b => b.classList.toggle('sel', b.dataset.v === clickTarget));
   $('#tbPlaylist').textContent = activePl() ? '· ' + activePl().name : '';
+}
+
+function renderSongBar() {
+  const bar = $('#songBar');
+  if (!bar || !S) return;
+  const s = song(S.live.song) || (LV.mode === 'listen' && LV.song && song(LV.song))
+    || (LV.mode === 'listen' && LV.lyric_song && song(LV.lyric_song))
+    || (view.kind === 'song' && song(view.id));
+  if (!s || !s.n_slides) {
+    bar.innerHTML = '<span class="sb-empty">No song active</span>';
+    return;
+  }
+  const activeSlide = S.live.song === s.id ? S.live.slide
+    : (LV.mode === 'listen' && LV.lyric_song === s.id && LV.lyric_slide != null ? LV.lyric_slide : null);
+  const preSlide = S.preview?.song === s.id ? S.preview.slide : null;
+  let curSec = '';
+  const segs = [];
+  s.sections.forEach((sec, si) => {
+    const col = groupColor(sec.name);
+    sec.slides.forEach((sl, j) => {
+      if (sl.i === activeSlide) curSec = sec.name;
+      const cls = ['sb-seg'];
+      if (si > 0 && j === 0) cls.push('gap');
+      if (activeSlide != null && sl.i < activeSlide) cls.push('past');
+      if (sl.i === activeSlide) cls.push('now');
+      else if (sl.i === preSlide) cls.push('pre');
+      segs.push(`<div class="${cls.join(' ')}" style="--c:${col}" data-song="${esc(s.id)}" data-i="${sl.i}" title="Slide ${sl.i + 1} · ${esc(sec.name)}"></div>`);
+    });
+  });
+  const f = LV.mode === 'listen' && LV.status === 'following' && LV.song === s.id && LV.dur;
+  const posText = (activeSlide != null ? `Slide ${activeSlide + 1} / ${s.n_slides}` : `${s.n_slides} slides`)
+    + (f ? ` · ${mmss(LV.pos)} / ${mmss(LV.dur)}` : '');
+  bar.innerHTML = `<span class="sb-title">${esc(s.title)}</span>`
+    + (curSec ? `<span class="sb-sec" style="--c:${groupColor(curSec)}"><i></i>${esc(curSec)}</span>` : '')
+    + `<div class="sb-track">${segs.join('')}</div>`
+    + `<span class="sb-pos">${posText}</span>`;
 }
 
 // ---- sidebar ------------------------------------------------------------------------
@@ -200,10 +377,10 @@ function renderInspector() {
   const a = document.activeElement;
   if (a && $('#insp').contains(a) && a.matches('input:not([type=checkbox]), textarea, select')) return;  // never fight the operator's typing
   const top = $('#insp').scrollTop;
-  $('#insp').innerHTML = { show: inspShow, messages: inspMessages, lights: inspLights, ai: inspAI }[tab]();
+  $('#insp').innerHTML = { show: inspShow, messages: inspMessages, lights: inspLights, pad: inspPad, ai: inspAI }[tab]();
   $('#insp').scrollTop = top;
   $$('#insp input[type=range]').forEach(r => r.style.setProperty('--v', (r.value - r.min) / (r.max - r.min) * 100 + '%'));
-  renderRig(); renderLive(); tick();
+  renderRig(); renderLive(); renderPadStatus(); tick();
 }
 
 const sel = (cond) => cond ? 'sel' : '';
@@ -302,6 +479,28 @@ function inspLights() {
   </div></div>`;
 }
 
+function inspPad() {
+  const target = songPadTarget();
+  const sub = pad.on
+    ? (pad.follow && target ? `Following “${target.songTitle}”${target.shift ? ` (${target.shift > 0 ? '+' : ''}${target.shift} st)` : ''}` : 'Playing ambient drone')
+    : (target ? `Song key: ${target.finalKey}` : 'Off · Pick a key or press Play');
+  return `
+  <div class="box"><div class="pad-hero">
+    <div class="pad-head">
+      <div><div class="pad-key-big ${pad.on ? 'on' : ''}">${esc(pad.key)}</div><div class="pad-sub">${esc(sub)}</div></div>
+      <button class="btn ${pad.on ? 'on' : 'primary'}" data-pad-toggle style="${pad.on ? 'background:var(--purple)' : ''}">${ic(pad.on ? 'pause' : 'play', 'sm')}${pad.on ? 'Stop' : 'Play Pad'}</button>
+    </div>
+  </div></div>
+  <div class="box"><div class="box-title">KEYS<span class="sub" style="font-weight:400;text-transform:none;letter-spacing:0">${target ? `Song: ${esc(target.finalKey)}` : 'Tap to switch'}</span></div>
+    <div class="pad-keys">${PAD_KEYS.map(k => `<button class="pad-key ${sel(pad.key === k)} ${target?.finalKey === k ? 'song-key' : ''}" data-pad-key="${esc(k)}">${esc(k)}</button>`).join('')}</div>
+  </div>
+  <div class="box"><div class="box-title">PAD SOUND</div><div class="panel">
+    <div class="prow"><span>Follow song & AI key<div class="sub">Crossfades when the song or key changes</div></span><input type="checkbox" class="switch" data-pad-follow ${pad.follow ? 'checked' : ''} aria-label="Follow song key"></div>
+    <div class="prow"><div class="slider-row" style="width:100%"><span>Volume</span><input type="range" min="0" max="100" value="${Math.round(pad.vol * 100)}" data-pad-vol aria-label="Pad volume"><b>${Math.round(pad.vol * 100)}%</b></div></div>
+    <div class="prow"><div class="slider-row" style="width:100%"><span>Warmth</span><input type="range" min="0" max="100" value="${Math.round(pad.warmth * 100)}" data-pad-warmth aria-label="Pad warmth"><b>${Math.round(pad.warmth * 100)}%</b></div></div>
+  </div></div>`;
+}
+
 function inspAI() {
   const s = song(view.id);
   const rec = S.audio.mode === 'record';
@@ -369,7 +568,11 @@ function renderLive() {
   if (!S) return;
   const on = LV.mode && LV.mode !== 'idle';
   const level = on ? Math.max(0, Math.min(100, (LV.level_db + 60) / 60 * 100)) : 0;
-  $$('#inputs .tile[data-key]').forEach(t => { t.querySelector('.vu i').style.width = (t.dataset.key === LV.input ? level : 0) + '%'; });
+  $$('#inputs .tile[data-key]').forEach(t => {
+    const mine = t.dataset.key === LV.input;
+    t.querySelector('.vu i').style.width = (mine ? level : 0) + '%';
+    t.classList.toggle('clip', mine && on && !!LV.clip);
+  });
 
   const listening = S.audio.mode === 'listen', rec = S.audio.mode === 'record';
   const f = LV.mode === 'listen' && LV.status === 'following';
@@ -402,9 +605,12 @@ function renderLive() {
   $('#aiMatch').textContent = f ? Math.round(LV.match * 100) + '%' : '–';
   $('#aiMatchBar').style.width = f ? Math.max(0, LV.match * 100) + '%' : '0';
   $('#aiMatchBar').style.background = f && LV.match < 0.6 ? 'var(--orange)' : 'var(--accent)';
-  $('#aiModel').textContent = !S.ai.lyrics ? 'Off' : ({ loading: 'Loading…', ready: 'Ready', error: 'Failed', off: 'Off' })[LV.lyrics] || S.ai.model;
+  $('#aiModel').textContent = !S.ai.lyrics ? 'Off' : (({ loading: 'Loading…', ready: 'Ready', error: 'Failed', off: 'Off' })[LV.lyrics] || S.ai.model)
+    + (LV.lyrics === 'ready' && LV.asr_ms ? ` · ${LV.asr_ms} ms` : '');
+  $('#aiModel').style.color = LV.asr_ms > 1000 ? 'var(--orange)' : '';
   $('#aiHeard').textContent = LV.heard || (listening && S.ai.lyrics ? '…' : '—');
   const ri = $('#recInfo'); if (ri) ri.textContent = rec ? `${mmss(LV.rec_t || 0)} · ${LV.n_cues || 0} cues` : '';
+  renderSongBar(); syncPadAuto();
 }
 
 function tick() {
@@ -535,8 +741,8 @@ async function renderSettings() {
     <p>HTTP on this Mac (Stream Deck “Website” action): <code>${location.origin}/api/next</code>, <code>/api/prev</code>, <code>/api/take</code>, <code>/api/clear/all</code>, <code>/api/look/Warm</code>, <code>/api/status</code>.</p>`;
   if (setPane === 'keys') p.innerHTML = `<h3>Keyboard shortcuts</h3><div class="kbd">${[
     ['→  or  Space', 'Next slide'], ['←', 'Previous slide'], ['Return', 'Take (Preview to Program)'], ['1 – 9', 'Slide 1–9 of the open song'],
-    ['Esc', 'Clear the lyrics'], ['⇧ Esc', 'Clear everything'], ['B', 'Fade to black'], ['L', 'Logo'], ['M', 'Stop media'],
-    ['⌘ L', 'Listen / stop'], ['⌘ N', 'New song'], ['⌘ F', 'Search'], ['⌘ 1 – 4', 'Inspector tabs'], ['⌘ \\', 'Sidebar'], ['⌘ ,', 'Settings']]
+    ['Esc', 'Clear the lyrics'], ['⇧ Esc', 'Clear everything'], ['B', 'Fade to black'], ['L', 'Logo'], ['M', 'Stop media'], ['P', 'Toggle drone pad'],
+    ['⌘ L', 'Listen / stop'], ['⌘ N', 'New song'], ['⌘ F', 'Search'], ['⌘ K', 'Command palette'], ['⌘ 1 – 5', 'Inspector tabs'], ['⌘ \\', 'Sidebar'], ['⌘ ,', 'Settings']]
     .map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('')}</div>`;
   if (setPane === 'about') p.innerHTML = `<div style="text-align:center;padding:20px 0"><img src="/ui/logo.png" alt="Project Live" style="max-width:300px;width:80%">
     <p style="margin-top:14px">Version ${esc(S.version)}</p><p>Presentation software that follows the band: it hears the song, follows the words and the music, runs the slides and the lights.</p>
@@ -548,7 +754,7 @@ function openSettings(pane) { setPane = pane || setPane; renderSettings(); $('#s
 function slideClick(i, forceLive = false) {
   send({ type: forceLive || clickTarget === 'live' ? 'go' : 'preview', song: view.id, slide: i });
 }
-function selectSong(id) { view = { kind: 'song', id }; store.set('view', view); renderSidebar(); renderDoc(); if (tab === 'ai') renderInspector(); }
+function selectSong(id) { view = { kind: 'song', id }; store.set('view', view); renderSidebar(); renderDoc(); renderSongBar(); if (tab === 'ai') renderInspector(); }
 function toggleListen() { send(S.audio.mode === 'listen' ? { type: 'audio_stop' } : { type: 'listen_start' }); }
 function toggleTeach() {
   if (S.audio.mode === 'record') return send({ type: 'audio_stop' });
@@ -594,6 +800,8 @@ document.addEventListener('click', async e => {
   const cl = t.closest('[data-clear]'); if (cl) return send({ type: 'clear', layer: cl.dataset.clear });
   const lk = t.closest('[data-look]'); if (lk) return send({ type: 'light_look', name: lk.dataset.look });
   const lo = t.closest('[data-light-out]'); if (lo) return send({ type: 'light_set', key: 'output', value: { ...S.lighting.output, protocol: lo.dataset.v } });
+  const pk = t.closest('[data-pad-key]'); if (pk) return setPadKey(pk.dataset.padKey);
+  if (t.closest('[data-pad-toggle]')) return togglePad();
   const q = t.closest('[data-quick]'); if (q) return send({ type: 'message', text: q.dataset.quick, on: true });
   const tc = t.closest('[data-tcmd]'); if (tc) return send({ type: 'timer', id: tc.closest('[data-timer]').dataset.timer, cmd: tc.dataset.tcmd });
   const td = t.closest('[data-tdel]'); if (td) return send({ type: 'timer_delete', id: td.closest('[data-timer]').dataset.timer });
@@ -632,6 +840,7 @@ document.addEventListener('change', e => {
   else if (t.matches('[data-osc]')) send({ type: 'osc', enabled: t.checked });
   else if (t.matches('#oscPort')) send({ type: 'osc', port: Number(t.value) });
   else if (t.matches('[data-channel]')) send({ type: 'input_select', source: 'mic', device: S.input.device, channel: t.value === '' ? null : Number(t.value) });
+  else if (t.matches('[data-pad-follow]')) { pad.follow = t.checked; store.set('pad.follow', pad.follow); if (pad.follow) { pad.lastAuto = null; syncPadAuto(); } renderInspector(); }
   else if (t.dataset.outDisplay) store.set('display.' + t.dataset.outDisplay, t.value === '' ? null : Number(t.value));
   else return;
   if (t.closest('#insp')) t.blur();
@@ -640,6 +849,13 @@ document.addEventListener('input', e => {
   if (e.target.type === 'range') {
     const r = e.target; r.style.setProperty('--v', (r.value - r.min) / (r.max - r.min) * 100 + '%');
     const b = r.parentElement.querySelector('b'); if (b) b.textContent = r.value + '%';
+    if (r.matches('[data-pad-vol]')) {
+      pad.vol = r.value / 100; store.set('pad.vol', pad.vol);
+      if (pad.master && pad.ctx) pad.master.gain.setTargetAtTime(pad.vol * 0.45, pad.ctx.currentTime, 0.05);
+    } else if (r.matches('[data-pad-warmth]')) {
+      pad.warmth = r.value / 100; store.set('pad.warmth', pad.warmth);
+      if (pad.filter && pad.ctx) pad.filter.frequency.setTargetAtTime(padCutoff(), pad.ctx.currentTime, 0.05);
+    }
   }
 });
 document.addEventListener('keydown', e => {
@@ -648,6 +864,8 @@ document.addEventListener('keydown', e => {
 });
 
 $('#mode').onclick = e => { const b = e.target.closest('[data-v]'); if (b) send({ type: 'mode', value: b.dataset.v }); };
+$('#padPill').onclick = () => togglePad();
+$('#songBar').onclick = e => { const b = e.target.closest('.sb-seg'); if (b) send({ type: clickTarget === 'preview' ? 'preview' : 'go', song: b.dataset.song, slide: Number(b.dataset.i) }); };
 $('#clickTarget').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { clickTarget = b.dataset.v; store.set('click', clickTarget); renderToolbar(); } };
 $('#tabs').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { tab = b.dataset.v; store.set('tab', tab); $('#insp').scrollTop = 0; renderInspector(); } };
 $('#take').onclick = () => send({ type: 'take' });
@@ -754,9 +972,9 @@ document.addEventListener('keydown', e => {
   const typing = e.target.closest('input, textarea, select, [contenteditable]');
   const k = e.key, cmd = e.metaKey || e.ctrlKey;
   if (cmd) {
-    const map = { l: toggleListen, n: () => openSongEditor(null), f: () => $('#search').focus(), ',': () => openSettings(), '\\': () => $('#toggleSidebar').click() };
+    const map = { k: openPalette, l: toggleListen, n: () => openSongEditor(null), f: () => $('#search').focus(), ',': () => openSettings(), '\\': () => $('#toggleSidebar').click() };
     if (map[k.toLowerCase()]) { e.preventDefault(); return map[k.toLowerCase()](); }
-    if (/^[1-4]$/.test(k)) { e.preventDefault(); tab = ['show', 'messages', 'lights', 'ai'][Number(k) - 1]; store.set('tab', tab); return renderInspector(); }
+    if (/^[1-5]$/.test(k)) { e.preventDefault(); tab = ['show', 'messages', 'lights', 'pad', 'ai'][Number(k) - 1]; store.set('tab', tab); return renderInspector(); }
     return;
   }
   if (typing || e.altKey) return;
@@ -767,6 +985,7 @@ document.addEventListener('keydown', e => {
   else if (k === 'b' || k === 'B') send({ type: 'black' });
   else if (k === 'l' || k === 'L') send({ type: 'prop', key: 'logo', value: !S.props.logo });
   else if (k === 'm' || k === 'M') send({ type: 'clear', layer: 'media' });
+  else if (k === 'p' || k === 'P') togglePad();
   else if (/^[1-9]$/.test(k) && view.kind === 'song' && song(view.id) && Number(k) <= song(view.id).n_slides) slideClick(Number(k) - 1);
 });
 
@@ -777,3 +996,54 @@ setInterval(() => {
     if (s) { pendingSelectTitle = null; selectSong(s.id); }
   }
 }, 200);
+
+// ---- command palette (⌘K) ------------------------------------------------------------
+const setTab = t => { tab = t; store.set('tab', t); renderInspector(); };
+function paletteItems() {
+  const acts = [
+    ['Take Preview to Program', '↵', () => send({ type: 'take' })],
+    ['Next slide', '→', () => send({ type: 'step', delta: 1 })],
+    ['Previous slide', '←', () => send({ type: 'step', delta: -1 })],
+    [S?.audio.mode === 'listen' ? 'Stop listening' : 'Start listening', '⌘L', toggleListen],
+    ['Slides: Manual', '', () => send({ type: 'mode', value: 'manual' })],
+    ['Slides: Assist', '', () => send({ type: 'mode', value: 'assist' })],
+    ['Slides: Auto', '', () => send({ type: 'mode', value: 'auto' })],
+    ['Clear all layers', '⇧Esc', () => send({ type: 'clear', layer: 'all' })],
+    ['Fade to black', 'B', () => send({ type: 'black' })],
+    ['Toggle logo', 'L', () => send({ type: 'prop', key: 'logo', value: !S.props.logo })],
+    ['Toggle drone pad', 'P', togglePad],
+    ['New song', '⌘N', () => openSongEditor(null)],
+    ['Import songs…', '', () => doAction('import')],
+    ['Add media…', '', () => doAction('addmedia')],
+    ['Show all media', '', () => doAction('mediaview')],
+    ['Screens…', '', showScreensPopover],
+    ['Settings', '⌘,', () => openSettings()],
+    ...['Show', 'Messages', 'Lights', 'Pad', 'AI'].map((t, i) => [`Inspector: ${t}`, `⌘${i + 1}`, () => setTab(t.toLowerCase())]),
+  ].map(([label, key, run]) => ({ group: 'Actions', label, key, run }));
+  const songs = L.songs.map(s => ({ group: 'Songs', label: s.title, key: s.key || '', sub: s.artist || '', run: () => selectSong(s.id) }));
+  const pls = L.playlists.lists.map(p => ({ group: 'Playlists', label: p.name, key: '', run: () => send({ type: 'playlist_activate', id: p.id }) }));
+  const pads = PAD_KEYS.map(k => ({ group: 'Drone Pad', label: `Pad key: ${k}`, key: pad.key === k ? 'Active' : '', run: () => { if (!pad.on) togglePad(); setPadKey(k); } }));
+  return [...acts, ...songs, ...pls, ...pads];
+}
+let palSel = 0, palList = [];
+function renderPalette() {
+  const q = $('#palInput').value.trim().toLowerCase();
+  palList = paletteItems().filter(it => !q || (it.label + ' ' + (it.sub || '')).toLowerCase().includes(q)).slice(0, 60);
+  palSel = Math.min(palSel, Math.max(0, palList.length - 1));
+  let g = '';
+  $('#palList').innerHTML = palList.length ? palList.map((it, i) => (it.group !== g ? `<li class="pal-group">${esc(g = it.group)}</li>` : '')
+    + `<li class="pal-item ${i === palSel ? 'sel' : ''}" data-i="${i}" role="option" aria-selected="${i === palSel}"><span class="t">${esc(it.label)}</span>`
+    + (it.sub ? `<span class="sub">${esc(it.sub)}</span>` : '') + (it.key ? `<kbd>${esc(it.key)}</kbd>` : '') + '</li>').join('')
+    : '<li class="pal-empty">No results</li>';
+  $('#palList .sel')?.scrollIntoView({ block: 'nearest' });
+}
+function openPalette() { $('#palInput').value = ''; palSel = 0; renderPalette(); $('#palDlg').showModal(); $('#palInput').focus(); }
+function runPalette(i) { const it = palList[i]; $('#palDlg').close(); if (it) it.run(); }
+$('#palInput').oninput = () => { palSel = 0; renderPalette(); };
+$('#palInput').onkeydown = e => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); palSel = (palSel + (e.key === 'ArrowDown' ? 1 : -1) + palList.length) % Math.max(1, palList.length); renderPalette(); }
+  else if (e.key === 'Enter') { e.preventDefault(); runPalette(palSel); }
+};
+$('#palList').onclick = e => { const li = e.target.closest('.pal-item'); if (li) runPalette(Number(li.dataset.i)); };
+$('#palDlg').onclick = e => { if (e.target === $('#palDlg')) $('#palDlg').close(); };
+$('#palBtn').onclick = openPalette;
