@@ -34,7 +34,7 @@ def norm(text):
     return " ".join(re.findall(r"[a-z0-9']+", text.lower().replace("’", "'")))
 
 
-NEED_SHORT, NEED_MID, NEED_LONG = 92, 84, 76     # fragment < 18, < 28, longer (characters)
+NEED_SHORT, NEED_MID, NEED_LONG = 90, 82, 70     # fragment < 18, < 28, longer (characters)
 
 
 def needed(heard):
@@ -154,7 +154,7 @@ class LyricTracker:
     windows agree.
     """
 
-    STAY, STEP, SKIP, JUMP = 0.65, 0.25, 0.05, 0.03   # per window (1 s), tuned on real recordings
+    STAY, STEP, SKIP, JUMP = 0.50, 0.38, 0.07, 0.05   # responsive forward flow per window
     SHOW = 0.55                                         # belief needed to change the slide
     NO_FIT = 0.03                                       # weight of a slide the fragment does not fit
 

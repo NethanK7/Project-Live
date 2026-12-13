@@ -24,7 +24,7 @@ from fractions import Fraction
 import numpy as np
 import soundfile as sf
 
-from engine.features import SR, HOP, cens, profile
+from engine.features import SR, HOP, cens, profile, estimate_key, estimate_tempo
 from engine.identify import identify, signed
 from engine.lyrics import LyricIndex, LyricTracker, Transcriber
 from engine.stream import StreamingChroma, stream_features, frame_time
@@ -35,7 +35,7 @@ from .audio import MicSource, FileSource
 FPS = SR / HOP                # ~10.8 frames per second
 
 # Tunables. All of these show up in the Activity log so they can be tuned on real audio.
-IDENT_SEC = 8.0               # music needed before the first identification
+IDENT_SEC = 5.0               # music needed before the first identification (8 -> 5: first slide 3 s sooner, no wrong song in tests)
 RETRY_SEC = 4.0               # wait between identification attempts
 RING_SEC = 10.0               # audio kept for identification
 SILENCE_RMS = 0.004           # below this a block counts as silence (about -48 dBFS)
@@ -45,8 +45,9 @@ LOST_MATCH = 0.60             # following: match quality below this means "lost"
 LOST_SEC = 6.0                # ... for this long
 EXPECT_BONUS = 0.85           # the next setlist song's cost is multiplied by this
 LEAD_SEC = 0.4                # show a slide this much before its cue
-LYRIC_EVERY = 1.0             # seconds between speech-model runs (tuned on real recordings)
-LYRIC_WIN = 5.0               # seconds of audio each run hears
+LYRIC_EVERY = 0.6             # seconds between speech-model runs
+LYRIC_WIN = 3.5               # seconds of audio each run hears (shorter = faster slide changes)
+CUE_BACK = 2.0                # a lyric decision lands about this long after the slide's first word (measured)
 CLIP_AT = 0.98                # a sample this close to full scale counts as clipped
 CLIP_WARN = 5                 # clipped blocks within a few seconds before warning the operator
 
@@ -57,7 +58,8 @@ def get_transcriber(model):
     """Speech models are big: load each once per app run and keep it."""
     with _models_lock:
         if model not in _models:
-            _models[model] = Transcriber(model)
+            local = songlib.base() / "models" / model           # a model you trained (see training/)
+            _models[model] = Transcriber(str(local) if (local / "model.bin").exists() else model)
         return _models[model]
 
 
@@ -65,6 +67,25 @@ def slide_at(cues, t):
     """cues = sorted [(time, slide)]. Slide that should be up at time t."""
     i = bisect.bisect_right(cues, (t, 1 << 30)) - 1
     return cues[i][1] if i >= 0 else None
+
+
+def auto_cues(y, song_id, slides, transcribe):
+    """Slide cues for a taught recording nobody clicked through: replay it through the
+    lyric follower exactly as the live listener hears it, and keep every slide change."""
+    from scipy.signal import resample_poly
+    y16 = resample_poly(y, 320, 441)                     # 22.05 kHz -> 16 kHz
+    win, step = int(LYRIC_WIN * 16000), int(LYRIC_EVERY * 16000)
+    tracker = LyricTracker(LyricIndex([{"song_id": song_id, "title": "", "slides": slides}]), expected=song_id)
+    cues = []
+    for end in range(win, len(y16) + 1, step):
+        chunk = y16[end - win:end]
+        if np.sqrt(np.mean(chunk ** 2)) < SILENCE_RMS:
+            continue
+        r = tracker.update(transcribe(chunk))
+        # A teaching run plays the song once through, so slides only move forward: a step back is a misheard echo.
+        if r and (not cues or r["slide"] > cues[-1]["slide"]):
+            cues.append({"slide": r["slide"], "t": round(max(0.0, end / 16000 - CUE_BACK), 2)})
+    return cues
 
 
 def load_refs(show):
@@ -141,6 +162,8 @@ class Listener:
         self.chroma, self.n, self.level, self.peak = StreamingChroma(), 0, 0.0, 0.0
         self.clip_at, self.clip_hits, self.clip_warned = -10**6, 0, -10**6
         self.asr_sec, self.slow_n, self.slow_warned = 0.0, 0, False
+        self.live_key, self.tempo, self._tempo_fut, self._tempo_next = None, None, None, int(4 * FPS)
+        self._key_hist = deque(maxlen=int(6 * FPS))
         self.rec, self.rec_song = [], song
         self.sync = source == "file" and not speed    # unpaced file (tests): identify inline
         self.ring = deque(maxlen=int(RING_SEC * FPS))
@@ -273,8 +296,23 @@ class Listener:
             self.rec.append(block.copy())
         else:
             loud = rms > SILENCE_RMS
+            self.ring.append(block.copy())
+            if loud:
+                self._key_hist.append(self.chroma.ema.copy())
+                if self.n % int(FPS) == 0 and len(self._key_hist) >= int(2 * FPS):
+                    self.live_key = estimate_key(np.mean(self._key_hist, axis=0))
+                if not self.sync and self._tempo_fut is None and self.n >= self._tempo_next and len(self.ring) >= int(4 * FPS):
+                    self._tempo_next = self.n + int(2.5 * FPS)
+                    self._tempo_fut = self.pool.submit(estimate_tempo, np.concatenate(list(self.ring)[-int(8 * FPS):]))
+            if self._tempo_fut is not None and self._tempo_fut.done():
+                try:
+                    bpm = self._tempo_fut.result()
+                    if bpm:
+                        self.tempo = bpm
+                except Exception:
+                    pass
+                self._tempo_fut = None
             if self.refs:
-                self.ring.append(block.copy())
                 self._listen(x, loud)
             if self.lyric_songs:
                 self._lyrics(block, loud)
@@ -429,6 +467,7 @@ class Listener:
             "lyric_slide": self.ltrack.slide if self.ltrack else None,
             "confidence": round(float(self.ltrack.belief.max()), 2) if self.ltrack and self.ltrack.belief is not None else None,
             "clip": self._clipping(), "asr_ms": round(self.asr_sec * 1000),
+            "live_key": self.live_key, "tempo": self.tempo,
         })
 
     def operator_moved(self, song_id, slide):
@@ -546,3 +585,24 @@ class Listener:
             songlib.save(song)
         show.say(f"Learned “{song['title']}”: {int(dur // 60)}:{int(dur % 60):02d} of audio, "
                  f"{len(cues)} slide cue{'s' * (len(cues) != 1)}", "rec")
+        slides = [x["text"] for x in songlib.flat(song)]
+        if len(cues) < 2 and any(t.strip() for t in slides):
+            # Teach without clicking: the speech model finds the slide times (queued behind any live listening).
+            show.say("No slides clicked: finding the slide times from the lyrics…", "rec")
+            self.lpool.submit(self._auto_cue, song["id"], y, slides, self.model)
+
+    def _auto_cue(self, song_id, y, slides, model):
+        show = self.show
+        try:
+            cues = auto_cues(y, song_id, slides, get_transcriber(model).text)
+        except Exception as e:
+            return show.say(f"Could not find slide times from the lyrics: {e}", "warn")
+        with show.lock:
+            song = show.songs.get(song_id)
+            if song is None or len(song.get("cues", [])) >= 2:
+                return                               # deleted, or the operator clicked cues meanwhile
+            song["cues"] = cues
+            songlib.save(song)
+        show.say(f"Found {len(cues)} slide cues for “{song['title']}” from its lyrics: "
+                 f"it now follows the music on its own", "rec")
+        show.library_changed()

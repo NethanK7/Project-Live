@@ -138,7 +138,8 @@ class Show:
                     "props": dict(self.props), "mode": self.mode, "audio": dict(self.audio),
                     "theme": dict(self.theme), "message": dict(self.message),
                     "stage_message": dict(self.stage_message), "stage": dict(self.stage),
-                    "timers": [dict(t) for t in self.timers], "ai": dict(self.ai), "osc": dict(self.osc),
+                    "timers": [dict(t) for t in self.timers], "ai": {**self.ai, "custom": songlib.custom_models()},
+                    "osc": dict(self.osc),
                     "output": self._output(), "preview_output": self._output(preview=True),
                     "stage_timer": self._timer(self.stage["timer"]),
                     "devices": self.devices, "files": list(self.files), "input": dict(self.input),
@@ -426,7 +427,7 @@ class Show:
         with self.lock:
             if key in ("music", "lyrics"):
                 self.ai[key] = bool(value)
-            elif key == "model" and value in ("tiny.en", "base.en", "small.en"):
+            elif key == "model" and value in ("tiny.en", "base.en", "small.en", *songlib.custom_models()):
                 self.ai[key] = value
             else:
                 return

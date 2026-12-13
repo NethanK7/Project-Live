@@ -22,6 +22,16 @@ No desktop shell? `uv run python -m core.server`, then open http://127.0.0.1:876
 
 The library is kept in `~/Documents/Project Live`. Set `PL_LIBRARY` to use another folder.
 
+### Native operator window (Rust)
+
+`native/` is the operator window rebuilt in Rust with egui, drawn on the GPU: about 7% CPU and 90 MB of memory while following a live song. It talks to the same engine over the same WebSocket, so the web UI and the native window can run side by side.
+
+```bash
+cd native && cargo run --release   # starts the engine itself if it is not already running
+```
+
+It has everything the web operator window has: library, playlists (drag to add and reorder), song editor with arrangements, slide grid, Preview / Program and Take, layers, Show / Messages / Lights / Pad / AI tabs, timers, media, Teach, inputs with level and clip, the drone pad (synthesised in Rust), ⌘K palette, settings and every keyboard shortcut. Audience and Stage open as native GPU windows; pick a display for each under Screens and on a second display it opens fullscreen (F or a double-click toggles it). Videos play on the monitors and output windows (picture only, decoded by ffmpeg: `brew install ffmpeg`); the video's sound is not played yet. The web UI (`ui/`) and the Tauri app stay as they are.
+
 ## A five-minute demo
 
 1. Two hymns are in the library. Press **+** in the sidebar to write a song, or **Import** `.txt` / OpenLyrics files. Drag songs into the playlist.
@@ -139,7 +149,10 @@ Every Listen session writes `sessions/*.jsonl`: each window's words, the tracker
 ```bash
 uv run python scripts/train_decision.py           # label AI decisions by what the operator did next, train the go-live model
 uv run python scripts/tune_tracker.py results/eval  # fit the tracker's settings to recordings (made with eval_lyrics.py --save/--cache)
+uv run python scripts/export_dataset.py            # cut taught songs (and --rec recordings) into clips for fine-tuning Whisper
 ```
+
+Fine-tune the speech model on sung lyrics in Google Colab with `training/finetune_whisper_colab.ipynb` (free T4 GPU). Put the folder it gives you in `<library>/models/`, and it shows up under Speech model as **Trained: …**.
 
 Research scripts: `scripts/eval_lyrics.py` (lyric following on real recordings), `scripts/eval_m1.py` (music identification) and `scripts/simulate_live.py` (music tracking with plots).
 

@@ -146,6 +146,12 @@ def arranged(song):
     return [by_name[n] for n in order if n in by_name] or sections
 
 
+def custom_models():
+    """Speech models you trained (CTranslate2 folders in <library>/models), by folder name."""
+    d = base() / "models"
+    return sorted(p.name for p in d.iterdir() if (p / "model.bin").exists()) if d.is_dir() else []
+
+
 def flat(song):
     """All slides of a song in performance order: [{'section': name, 'text': str}]."""
     return [{"section": sec["name"], "text": t} for sec in arranged(song) for t in sec["slides"]]

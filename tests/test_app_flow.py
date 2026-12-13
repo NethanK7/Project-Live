@@ -60,3 +60,21 @@ def test_teach_then_follow(tmp_path, monkeypatch):
     for slide, cue in enumerate(CUE_T[2:], start=2):             # slides after identification
         expected = (cue - LEAD_SEC) / tempo
         assert abs(seen[slide] - expected) < 1.0, (slide, seen[slide], expected)
+
+
+def test_teach_without_clicks_finds_cues_from_the_lyrics():
+    """auto_cues replays the recording through the lyric follower; a stand-in speech model 'hears' each slide in turn."""
+    import numpy as np
+    from core.listener import auto_cues, LYRIC_EVERY, LYRIC_WIN, CUE_BACK
+    slides = ["amazing grace how sweet the sound", "that saved a wretch like me",
+              "i once was lost but now am found", "was blind but now i see"]
+    heard = iter(["amazing grace how sweet the sound", "how sweet the sound that saved a wretch",
+                  "a wretch like me i once was lost", "once was lost but now am found",
+                  "amazing grace how sweet",                   # a misheard echo of slide 1: must not step back
+                  "but now am found was blind but now i see"] + ["was blind but now i see"] * 10)
+    y = np.full(int((LYRIC_WIN + 15 * LYRIC_EVERY) * SR), 0.1, dtype=np.float32)
+    cues = auto_cues(y, "s", slides, lambda chunk: next(heard))
+    order = [c["slide"] for c in cues]
+    assert order == sorted(set(order)) and order[-1] == 3, cues      # forward only, reaches the last slide
+    ends = [LYRIC_WIN + k * LYRIC_EVERY - CUE_BACK for k in range(16)]
+    assert all(any(abs(c["t"] - e) < 0.01 for e in ends) for c in cues), cues   # at a window's end, minus CUE_BACK

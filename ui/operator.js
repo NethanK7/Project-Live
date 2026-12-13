@@ -40,6 +40,17 @@ let tab = store.get('tab', 'show');
 let clickTarget = store.get('click', 'live');
 let query = '', lastLive = null, lastLog = null, editing = null, arrangement = [];
 const pl = window.pl || null;
+
+// These parts are re-rendered from engine updates (14 a second while listening). Replacing the DOM
+// between mousedown and mouseup loses the click, so only touch it when the markup really changed.
+const domHTML = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+for (const id of ['songBar', 'plSelect', 'playlist', 'library', 'mediaMini', 'doc', 'insp', 'inputs']) {
+  let last = null;
+  Object.defineProperty(document.getElementById(id), 'innerHTML', {
+    get() { return domHTML.get.call(this); },
+    set(v) { if (v !== last) { last = v; domHTML.set.call(this, v); } },
+  });
+}
 if (pl) document.documentElement.classList.add(pl.shell || 'desktop');
 
 const send = connect(onMessage, ok => {
@@ -54,6 +65,7 @@ const PAD_KEYS = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B
 const PAD_INDEX = { c: 0, 'c#': 1, db: 1, d: 2, 'd#': 3, eb: 3, e: 4, f: 5, 'f#': 6, gb: 6, g: 7, 'g#': 8, ab: 8, a: 9, 'a#': 10, bb: 10, b: 11 };
 const pad = {
   on: false,
+  auto: false,
   key: store.get('pad.key', 'C'),
   follow: store.get('pad.follow', true),
   vol: store.get('pad.vol', 0.45),
@@ -75,11 +87,18 @@ function songPadTarget() {
     || (LV.mode === 'listen' && LV.song && song(LV.song))
     || (LV.mode === 'listen' && LV.lyric_song && song(LV.lyric_song))
     || (view.kind === 'song' && song(view.id));
-  if (!s || !s.key) return null;
-  const baseKey = parseKey(s.key, 0);
-  if (!baseKey) return null;
-  const shift = LV.mode === 'listen' && LV.status === 'following' && LV.song === s.id ? (LV.shift || 0) : 0;
-  return { baseKey, finalKey: parseKey(baseKey, shift), shift, songTitle: s.title };
+  if (s && s.key) {
+    const baseKey = parseKey(s.key, 0);
+    if (baseKey) {
+      const shift = LV.mode === 'listen' && LV.status === 'following' && LV.song === s.id ? (LV.shift || 0) : 0;
+      return { baseKey, finalKey: parseKey(baseKey, shift), shift, songTitle: s.title };
+    }
+  }
+  if (LV.mode === 'listen' && LV.live_key) {
+    const lk = parseKey(LV.live_key, 0);
+    if (lk) return { baseKey: lk, finalKey: lk, shift: 0, songTitle: 'Live audio' };
+  }
+  return null;
 }
 
 function padCutoff() { return 240 + pad.warmth * 1350; }
@@ -181,12 +200,31 @@ function togglePad() {
   if (tab === 'pad') renderInspector();
 }
 
+function toggleAutoPad() {
+  pad.auto = !pad.auto;
+  if (pad.auto) {
+    pad.follow = true; store.set('pad.follow', true); pad.lastAuto = null;
+    const t = songPadTarget();
+    if (t && t.finalKey) {
+      pad.lastAuto = t.finalKey;
+      setPadKey(t.finalKey);
+      if (!pad.on) togglePad();
+    }
+  } else if (pad.on) {
+    togglePad();
+  }
+  if (tab === 'pad') renderInspector();
+}
+
 function syncPadAuto() {
-  if (!pad.follow) return;
+  if (!pad.follow && !pad.auto) return;
   const t = songPadTarget();
-  if (t && t.finalKey && t.finalKey !== pad.lastAuto) {
-    pad.lastAuto = t.finalKey;
-    if (t.finalKey !== pad.key) setPadKey(t.finalKey);
+  if (t && t.finalKey) {
+    if (t.finalKey !== pad.lastAuto) {
+      pad.lastAuto = t.finalKey;
+      if (t.finalKey !== pad.key) setPadKey(t.finalKey);
+    }
+    if (pad.auto && !pad.on) togglePad();
   }
 }
 const mediaItem = id => L.media.find(m => m.id === id);
@@ -248,11 +286,14 @@ function renderSongBar() {
   });
   const f = LV.mode === 'listen' && LV.status === 'following' && LV.song === s.id && LV.dur;
   const posText = (activeSlide != null ? `Slide ${activeSlide + 1} / ${s.n_slides}` : `${s.n_slides} slides`)
-    + (f ? ` · ${mmss(LV.pos)} / ${mmss(LV.dur)}` : '');
+    + (f ? ` · ${mmss(LV.pos)} / ${mmss(LV.dur)}` : '')
+    + (LV.mode === 'listen' && LV.live_key ? ` · ${LV.live_key}` : '')
+    + (LV.mode === 'listen' && LV.tempo ? ` · ${LV.tempo} BPM` : '');
   bar.innerHTML = `<span class="sb-title">${esc(s.title)}</span>`
     + (curSec ? `<span class="sb-sec" style="--c:${groupColor(curSec)}"><i></i>${esc(curSec)}</span>` : '')
     + `<div class="sb-track">${segs.join('')}</div>`
-    + `<span class="sb-pos">${posText}</span>`;
+    + '<span class="sb-pos"></span>';
+  bar.querySelector('.sb-pos').textContent = posText;   // the clock ticks every second: update it in place
 }
 
 // ---- sidebar ------------------------------------------------------------------------
@@ -488,7 +529,10 @@ function inspPad() {
   <div class="box"><div class="pad-hero">
     <div class="pad-head">
       <div><div class="pad-key-big ${pad.on ? 'on' : ''}">${esc(pad.key)}</div><div class="pad-sub">${esc(sub)}</div></div>
-      <button class="btn ${pad.on ? 'on' : 'primary'}" data-pad-toggle style="${pad.on ? 'background:var(--purple)' : ''}">${ic(pad.on ? 'pause' : 'play', 'sm')}${pad.on ? 'Stop' : 'Play Pad'}</button>
+      <div style="display:flex;gap:6px">
+        <button class="btn ${pad.auto ? 'on' : ''}" data-pad-auto style="${pad.auto ? 'background:var(--green);color:#04220f' : ''}" title="Figure out the key from the music and turn on the pad automatically">✦ Auto Pad</button>
+        <button class="btn ${pad.on ? 'on' : 'primary'}" data-pad-toggle style="${pad.on ? 'background:var(--purple)' : ''}">${ic(pad.on ? 'pause' : 'play', 'sm')}${pad.on ? 'Stop' : 'Play'}</button>
+      </div>
     </div>
   </div></div>
   <div class="box"><div class="box-title">KEYS<span class="sub" style="font-weight:400;text-transform:none;letter-spacing:0">${target ? `Song: ${esc(target.finalKey)}` : 'Tap to switch'}</span></div>
@@ -522,7 +566,7 @@ function inspAI() {
   <div class="box"><div class="box-title">DETECTORS</div><div class="panel">
     <div class="prow"><span>Music match<div class="sub">Songs you taught it (recorded once)</div></span><input type="checkbox" class="switch" data-ai="music" ${S.ai.music ? 'checked' : ''} aria-label="Music match"></div>
     <div class="prow"><span>Lyrics<div class="sub">Hears the words. No recording needed</div></span><input type="checkbox" class="switch" data-ai="lyrics" ${S.ai.lyrics ? 'checked' : ''} aria-label="Lyrics"></div>
-    <div class="prow"><span>Speech model</span><select class="field" style="width:150px" data-ai-model>${[['tiny.en', 'Fast (tiny)'], ['base.en', 'Balanced (base)'], ['small.en', 'Accurate (small)']]
+    <div class="prow"><span>Speech model</span><select class="field" style="width:150px" data-ai-model>${[['tiny.en', 'Fast (tiny)'], ['base.en', 'Balanced (base)'], ['small.en', 'Accurate (small)'], ...(S.ai.custom || []).map(m => [m, `Trained: ${m}`])]
       .map(([v, n]) => `<option value="${v}" ${S.ai.model === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
   </div></div>
   <div class="box"><div class="box-title">TEACH</div><div class="panel"><div class="prow col">
@@ -599,8 +643,8 @@ function renderLive() {
   $('#aiStateText').textContent = text;
   $('#aiSong').textContent = title;
   $('#aiWhy').textContent = why;
-  $('#aiKey').textContent = f ? (LV.shift === 0 ? 'Same as recording' : `${LV.shift > 0 ? '+' : ''}${LV.shift} semitones`) : '–';
-  $('#aiPos').textContent = f ? `${mmss(LV.pos)} / ${mmss(LV.dur)}` : '–';
+  $('#aiKey').textContent = f ? (LV.live_key ? `${LV.live_key} (${LV.shift >= 0 ? '+' : ''}${LV.shift} st)` : (LV.shift === 0 ? 'Same as recording' : `${LV.shift > 0 ? '+' : ''}${LV.shift} semitones`)) : (listening && LV.live_key ? LV.live_key : '–');
+  $('#aiPos').textContent = f ? `${mmss(LV.pos)} / ${mmss(LV.dur)}` : (listening && LV.tempo ? `${LV.tempo} BPM` : '–');
   $('#aiPosBar').style.width = f && LV.dur ? 100 * LV.pos / LV.dur + '%' : '0';
   $('#aiMatch').textContent = f ? Math.round(LV.match * 100) + '%' : '–';
   $('#aiMatchBar').style.width = f ? Math.max(0, LV.match * 100) + '%' : '0';
@@ -729,7 +773,7 @@ async function renderSettings() {
     <div class="panel">
       <div class="prow"><span>Music match</span><input type="checkbox" class="switch" data-ai="music" ${S.ai.music ? 'checked' : ''}></div>
       <div class="prow"><span>Lyrics (speech model)</span><input type="checkbox" class="switch" data-ai="lyrics" ${S.ai.lyrics ? 'checked' : ''}></div>
-      <div class="prow"><span>Model</span><select class="field" style="width:170px" data-ai-model>${[['tiny.en', 'Fast (tiny, 75 MB)'], ['base.en', 'Balanced (base, 140 MB)'], ['small.en', 'Accurate (small, 460 MB)']]
+      <div class="prow"><span>Model</span><select class="field" style="width:170px" data-ai-model>${[['tiny.en', 'Fast (tiny, 75 MB)'], ['base.en', 'Balanced (base, 140 MB)'], ['small.en', 'Accurate (small, 460 MB)'], ...(S.ai.custom || []).map(m => [m, `Trained: ${m}`])]
         .map(([v, n]) => `<option value="${v}" ${S.ai.model === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       <div class="prow"><span>Audio devices</span><button class="btn sm" data-do="devices">Refresh</button></div></div>
     <p>The speech model downloads once, the first time you listen with Lyrics on, then runs on this Mac with no internet.</p>
@@ -801,7 +845,8 @@ document.addEventListener('click', async e => {
   const lk = t.closest('[data-look]'); if (lk) return send({ type: 'light_look', name: lk.dataset.look });
   const lo = t.closest('[data-light-out]'); if (lo) return send({ type: 'light_set', key: 'output', value: { ...S.lighting.output, protocol: lo.dataset.v } });
   const pk = t.closest('[data-pad-key]'); if (pk) return setPadKey(pk.dataset.padKey);
-  if (t.closest('[data-pad-toggle]')) return togglePad();
+  if (t.closest('[data-pad-auto]')) return toggleAutoPad();
+  if (t.closest('[data-pad-toggle]')) { if (pad.on) pad.auto = false; return togglePad(); }
   const q = t.closest('[data-quick]'); if (q) return send({ type: 'message', text: q.dataset.quick, on: true });
   const tc = t.closest('[data-tcmd]'); if (tc) return send({ type: 'timer', id: tc.closest('[data-timer]').dataset.timer, cmd: tc.dataset.tcmd });
   const td = t.closest('[data-tdel]'); if (td) return send({ type: 'timer_delete', id: td.closest('[data-timer]').dataset.timer });
