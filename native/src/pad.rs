@@ -102,6 +102,7 @@ impl Pad {
     }
 
     pub fn set_levels(&mut self, vol: f32, warmth: f32) {
+        let (vol, warmth) = (vol.clamp(0.0, 1.0), warmth.clamp(0.0, 1.0));
         self.vol = vol;
         self.warmth = warmth;
         let mut s = self.synth.lock().unwrap();
@@ -171,7 +172,19 @@ mod tests {
         assert_eq!(parse_key("Bb", 2), Some("C"));
         assert_eq!(parse_key("f#m", -1), Some("F"));
         assert_eq!(parse_key("C", -1), Some("B"));
+        assert_eq!(parse_key("Db", 0), Some("C#"));
+        assert_eq!(parse_key("Gb", 0), Some("F#"));
+        assert_eq!(parse_key("Ab", 0), Some("Ab"));
         assert_eq!(parse_key("x", 0), None);
+        assert_eq!(parse_key("", 0), None);
+    }
+
+    #[test]
+    fn set_levels_clamps_range() {
+        let mut p = Pad::new("C".into(), true, 0.5, 0.5);
+        p.set_levels(1.5, -0.3);
+        assert_eq!(p.vol, 1.0);
+        assert_eq!(p.warmth, 0.0);
     }
 
     #[test]
