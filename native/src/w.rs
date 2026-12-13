@@ -512,10 +512,19 @@ pub fn stage_monitor(ui: &mut egui::Ui, st: &Value, lv: &Value, clock: &str, tim
         p.galley(egui::pos2(inner.left(), ftr_y), ag.clone(), hex("#6fb1ff"));
 
         let shift = lv["shift"].as_i64().unwrap_or(0);
+        let lk = s(lv, "live_key");
+        let bpm = lv["tempo"].as_u64().unwrap_or(0);
         let right_txt = if let Some(tm) = timer_text {
             tm
         } else if following && shift != 0 {
-            format!("Key {:+}", shift)
+            format!("Key {:+}{}", shift, if bpm > 0 { format!(" · {bpm} BPM") } else { String::new() })
+        } else if mode == "listen" && (!lk.is_empty() || bpm > 0) {
+            match (lk.is_empty(), bpm > 0) {
+                (false, true) => format!("{lk} · {bpm} BPM"),
+                (false, false) => lk.to_string(),
+                (true, true) => format!("{bpm} BPM"),
+                _ => String::new(),
+            }
         } else {
             String::new()
         };
@@ -588,5 +597,15 @@ mod tests {
         assert_eq!(group_color("Chorus 2"), hex("#ff375f"));
         assert_eq!(group_color("Verse 1"), hex("#0a84ff"));
         assert_eq!(group_color("Misc"), hex("#8e8e93"));
+    }
+
+    #[test]
+    fn truthy_and_mmss_edge_cases() {
+        assert!(!truthy(&Value::Null));
+        assert!(!truthy(&Value::Bool(false)));
+        assert!(truthy(&Value::Bool(true)));
+        assert!(truthy(&serde_json::json!(1)));
+        assert_eq!(mmss(0.0), "0:00");
+        assert_eq!(mmss(-65.0), "−1:05");
     }
 }
