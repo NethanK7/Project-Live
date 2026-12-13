@@ -184,6 +184,7 @@ enum Pal {
     Listen,
     Logo,
     PadToggle,
+    AutoPad,
     PadKey(&'static str),
     Do(&'static str),
     Settings,
@@ -206,6 +207,7 @@ fn palette_items(app: &App) -> Vec<(&'static str, String, String, String, Pal)> 
         a("Fade to black", "B", Pal::Send(json!({"type": "black"}))),
         a("Toggle logo", "L", Pal::Logo),
         a("Toggle drone pad", "P", Pal::PadToggle),
+        a("Toggle Auto Pad", "⇧P", Pal::AutoPad),
         a("New song", "⌘N", Pal::Do("new")),
         a("Import songs…", "", Pal::Do("import")),
         a("Add media…", "", Pal::Do("addmedia")),
@@ -235,6 +237,7 @@ fn run_pal(app: &mut App, p: Pal) {
         Pal::Listen => app.toggle_listen(),
         Pal::Logo => app.toggle_logo(),
         Pal::PadToggle => app.pad.toggle(),
+        Pal::AutoPad => app.toggle_auto_pad(),
         Pal::PadKey(k) => {
             if !app.pad.on {
                 app.pad.toggle();
@@ -606,7 +609,7 @@ fn settings(app: &mut App, ctx: &egui::Context) {
                         egui::Grid::new("keys").num_columns(2).spacing([14.0, 6.0]).show(ui, |ui| {
                             for (k, v) in [
                                 ("→  or  Space", "Next slide"), ("←", "Previous slide"), ("Return", "Take (Preview to Program)"), ("1 – 9", "Slide 1–9 of the open song"),
-                                ("Esc", "Clear the lyrics"), ("⇧ Esc", "Clear everything"), ("B", "Fade to black"), ("L", "Logo"), ("M", "Stop media"), ("P", "Toggle drone pad"),
+                                ("Esc", "Clear the lyrics"), ("⇧ Esc", "Clear everything"), ("B", "Fade to black"), ("L", "Logo"), ("M", "Stop media"), ("P", "Toggle drone pad"), ("⇧ P", "Toggle Auto Pad"),
                                 ("⌘ L", "Listen / stop"), ("⌘ N", "New song"), ("⌘ F", "Search"), ("⌘ K", "Command palette"), ("⌘ 1 – 5", "Inspector tabs"), ("⌘ \\", "Sidebar"), ("⌘ ,", "Settings"),
                             ] {
                                 pill(ui, k, FILL2, LABEL);
