@@ -106,7 +106,7 @@ mod tests {
         let t0 = Instant::now();
         let mut first = None;
         while t0.elapsed().as_secs_f32() < 2.5 {
-            if let Some(t) = v.texture(&ctx, &path, true) {
+            if let Some(_t) = v.texture(&ctx, &path, true) {
                 first.get_or_insert(t0.elapsed().as_secs_f32());
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
