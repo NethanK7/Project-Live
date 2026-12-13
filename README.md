@@ -93,7 +93,7 @@ It has everything the web operator window has: library, playlists (drag to add a
 | Return | Take (Preview → Program) |
 | 1–9 | Slide 1–9 of the open song |
 | Esc / ⇧Esc | Clear the lyrics / clear everything |
-| B · L · M · P | Fade to black · logo · stop media · drone pad |
+| B · L · M · P · ⇧P | Fade to black · logo · stop media · drone pad · Auto Pad |
 | ⌘L · ⌘N · ⌘F · ⌘, | Listen · new song · search · settings |
 | ⌘K · ⌘1–5 · ⌘\ | Command palette · Inspector tabs · sidebar |
 
