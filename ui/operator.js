@@ -785,7 +785,7 @@ async function renderSettings() {
     <p>HTTP on this Mac (Stream Deck “Website” action): <code>${location.origin}/api/next</code>, <code>/api/prev</code>, <code>/api/take</code>, <code>/api/clear/all</code>, <code>/api/look/Warm</code>, <code>/api/status</code>.</p>`;
   if (setPane === 'keys') p.innerHTML = `<h3>Keyboard shortcuts</h3><div class="kbd">${[
     ['→  or  Space', 'Next slide'], ['←', 'Previous slide'], ['Return', 'Take (Preview to Program)'], ['1 – 9', 'Slide 1–9 of the open song'],
-    ['Esc', 'Clear the lyrics'], ['⇧ Esc', 'Clear everything'], ['B', 'Fade to black'], ['L', 'Logo'], ['M', 'Stop media'], ['P', 'Toggle drone pad'],
+    ['Esc', 'Clear the lyrics'], ['⇧ Esc', 'Clear everything'], ['B', 'Fade to black'], ['L', 'Logo'], ['M', 'Stop media'], ['P', 'Toggle drone pad'], ['⇧ P', 'Toggle Auto Pad'],
     ['⌘ L', 'Listen / stop'], ['⌘ N', 'New song'], ['⌘ F', 'Search'], ['⌘ K', 'Command palette'], ['⌘ 1 – 5', 'Inspector tabs'], ['⌘ \\', 'Sidebar'], ['⌘ ,', 'Settings']]
     .map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('')}</div>`;
   if (setPane === 'about') p.innerHTML = `<div style="text-align:center;padding:20px 0"><img src="/ui/logo.png" alt="Project Live" style="max-width:300px;width:80%">
@@ -1030,7 +1030,7 @@ document.addEventListener('keydown', e => {
   else if (k === 'b' || k === 'B') send({ type: 'black' });
   else if (k === 'l' || k === 'L') send({ type: 'prop', key: 'logo', value: !S.props.logo });
   else if (k === 'm' || k === 'M') send({ type: 'clear', layer: 'media' });
-  else if (k === 'p' || k === 'P') togglePad();
+  else if (k === 'p' || k === 'P') { if (e.shiftKey) toggleAutoPad(); else togglePad(); }
   else if (/^[1-9]$/.test(k) && view.kind === 'song' && song(view.id) && Number(k) <= song(view.id).n_slides) slideClick(Number(k) - 1);
 });
 
@@ -1057,6 +1057,7 @@ function paletteItems() {
     ['Fade to black', 'B', () => send({ type: 'black' })],
     ['Toggle logo', 'L', () => send({ type: 'prop', key: 'logo', value: !S.props.logo })],
     ['Toggle drone pad', 'P', togglePad],
+    ['Toggle Auto Pad', '⇧P', toggleAutoPad],
     ['New song', '⌘N', () => openSongEditor(null)],
     ['Import songs…', '', () => doAction('import')],
     ['Add media…', '', () => doAction('addmedia')],
