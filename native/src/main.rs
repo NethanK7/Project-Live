@@ -454,7 +454,7 @@ impl App {
         if pressed(Key::B) { self.send(json!({"type": "black"})); }
         if pressed(Key::L) { self.toggle_logo(); }
         if pressed(Key::M) { self.send(json!({"type": "clear", "layer": "media"})); }
-        if pressed(Key::P) { self.pad.toggle(); }
+        if pressed(Key::P) { if shift { self.toggle_auto_pad(); } else { self.pad.toggle(); } }
         let nums = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9];
         if let Some(sg) = self.view_song() {
             let n = sg["n_slides"].as_u64().unwrap_or(0);
