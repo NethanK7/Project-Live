@@ -144,3 +144,22 @@ def test_osc_over_udp(show):
         assert got == [{"type": "take"}]
     finally:
         srv.stop()
+
+
+def test_clear_all_and_stage_message(tmp_path, monkeypatch):
+    from core import songs
+    from core.show import Show
+
+    monkeypatch.setattr(songs, "SONG_DIR", tmp_path / "songs")
+    monkeypatch.setattr(songs, "REF_DIR", tmp_path / "refs")
+    show = Show()
+    show.go("amazing-grace", 0)
+    show.set_prop("logo", True)
+    show.set_message(on=True, text="Welcome")
+    show.set_message(on=True, text="Stage note", stage=True)
+    assert show.stage_message["on"] is True
+
+    show.clear("all")
+    assert show.slide_hidden is True
+    assert show.props["logo"] is False
+    assert show.message["on"] is False
