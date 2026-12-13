@@ -263,6 +263,7 @@ class Listener:
         show, mode = self.show, self.mode
         self.source.stop()
         self.mode = "idle"
+        self.live_key, self.tempo = None, None
         if mode == "monitor":
             return
         if mode == "record":
