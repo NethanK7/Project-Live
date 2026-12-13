@@ -63,9 +63,11 @@
       const ly = msg.mode === 'listen' && msg.lyric_song;
       $('ai').className = (f || ly) ? 'on' : msg.mode === 'listen' ? 'wait' : '';
       if (!opts.ai) $('ai').classList.add('hide');
+      const keyInfo = msg.mode === 'listen' && msg.live_key ? ` · ${msg.live_key}` : '';
+      const bpmInfo = msg.mode === 'listen' && msg.tempo ? ` · ${msg.tempo} BPM` : '';
       $('aiText').textContent = msg.mode === 'record' ? 'Recording'
-        : f ? `AI following · ${mmss(msg.pos)}${msg.shift ? ` · key ${msg.shift > 0 ? '+' : ''}${msg.shift}` : ''}`
-        : ly ? 'AI following the lyrics' : msg.mode === 'listen' ? 'AI listening…' : 'AI idle';
+        : f ? `AI following · ${mmss(msg.pos)}${msg.shift ? ` · key ${msg.shift > 0 ? '+' : ''}${msg.shift}` : ''}${bpmInfo}`
+        : ly ? `AI following the lyrics${keyInfo}${bpmInfo}` : msg.mode === 'listen' ? `AI listening…${keyInfo}${bpmInfo}` : 'AI idle';
     }
   });
   function tick() {
