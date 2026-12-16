@@ -38,6 +38,7 @@ async function doAction(what, el) {
       const m = name.match(/^(.*?)\s*([\d:]+)$/); send({ type: 'timer_add', name: (m ? m[1] : name) || 'Countdown', seconds: m ? parseDuration(m[2]) ?? 300 : 300 }); return; }
     case 'addinput': { const p = await pickFiles('audio'); if (p[0]) send({ type: 'input_add', path: p[0] }); return; }
     case 'devices': send({ type: 'devices_refresh' }); return;
+    case 'renewpin': send({ type: 'remote', renew_pin: true }); setTimeout(renderSettings, 300); return;
   }
 }
 
@@ -93,6 +94,7 @@ document.addEventListener('change', e => {
   else if (t.dataset.tshow === 'stage') send({ type: 'stage', key: 'timer', value: t.checked ? t.closest('[data-timer]').dataset.timer : null });
   else if (t.matches('#msgText')) send({ type: 'message', text: t.value });
   else if (t.matches('#stageText')) send({ type: 'message', stage: true, text: t.value });
+  else if (t.matches('[data-remote]')) { send({ type: 'remote', enabled: t.checked }); setTimeout(renderSettings, 300); }
   else if (t.matches('[data-osc]')) send({ type: 'osc', enabled: t.checked });
   else if (t.matches('#oscPort')) send({ type: 'osc', port: Number(t.value) });
   else if (t.matches('[data-channel]')) send({ type: 'input_select', source: 'mic', device: S.input.device, channel: t.value === '' ? null : Number(t.value) });

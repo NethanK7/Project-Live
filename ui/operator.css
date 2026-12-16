@@ -575,3 +575,5 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); backdrop-filter: blur(2px); }
 .pal-empty { padding: 26px; text-align: center; color: var(--label-3); }
 .tile.clip { box-shadow: 0 0 0 1px var(--red); }
 .tile.clip .top .state::after { content: " · CLIP"; color: var(--red); }
+.big-url { display: block; margin-top: 6px; font-size: 13px; -webkit-user-select: all; user-select: all; }
+.pin { font: 700 20px var(--mono); letter-spacing: .25em; margin-left: auto; margin-right: 10px; }

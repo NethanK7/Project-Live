@@ -10,8 +10,11 @@ Windows connect to /ws. On connect they get a `library` message and a
 import argparse
 import asyncio
 import json
+import hmac
 import os
+import socket
 import threading
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -134,7 +137,92 @@ async def lifespan(app):
     listener.stop()
 
 
+# ---- network access ----------------------------------------------------------------
+# The engine listens on every network interface so iPads and phones can reach /remote, but anything
+# else (the operator window, /ws, /api, media) only answers this Mac. Remote clients log in with the
+# PIN from Settings and may only send the show-control commands in REMOTE_CMDS.
+LOCAL = {"127.0.0.1", "::1", "localhost"}
+REMOTE_PATHS = {"/remote", "/remote.webmanifest", "/rws", "/ui/logo-mark.png", "/ui/icon.png"}
+REMOTE_CMDS = {"take", "step", "go", "preview", "mode", "clear", "black", "prop", "message", "timer",
+               "light_look", "playlist_activate", "listen_start", "audio_stop"}
+REMOTE_LIGHT_KEYS = {"blackout", "flash", "master"}
+
+
+def remote_allowed(host, path, enabled):
+    return host in LOCAL or (enabled and path in REMOTE_PATHS)
+
+
+def remote_cmd_ok(c):
+    t = c.get("type")
+    return t in REMOTE_CMDS or (t == "light_set" and c.get("key") in REMOTE_LIGHT_KEYS)
+
+
+class LocalOnly:
+    """ASGI middleware (covers HTTP and WebSocket) for the rule above."""
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            host = (scope.get("client") or ("", 0))[0]
+            if not remote_allowed(host, scope["path"], show.remote["enabled"]):
+                if scope["type"] == "websocket":
+                    return await send({"type": "websocket.close", "code": 1008})
+                await send({"type": "http.response.start", "status": 403, "headers": [(b"content-type", b"text/plain")]})
+                return await send({"type": "http.response.body", "body": b"Project Live: turn on the remote in Settings > Remote control"})
+        await self.app(scope, receive, send)
+
+
+class PinGuard:
+    """Five wrong PINs from one address locks it out for a minute."""
+    def __init__(self, tries=5, lock=60):
+        self.tries, self.lock, self.bad = tries, lock, {}
+
+    def check(self, host, pin, real, now=None):
+        now = time.time() if now is None else now
+        n, until = self.bad.get(host, (0, 0))
+        if until > now:
+            return False
+        if hmac.compare_digest(str(pin), real):
+            self.bad.pop(host, None)
+            return True
+        n += 1
+        self.bad[host] = (0, now + self.lock) if n >= self.tries else (n, 0)
+        return False
+
+
+pins = PinGuard()
+remotes = {}                                   # socket -> PIN it logged in with
+
+
+async def kick_remotes():
+    """After the PIN is renewed or the remote turned off, sign out every iPad and phone."""
+    for sock, pin in list(remotes.items()):
+        if not show.remote["enabled"] or pin != show.remote["pin"]:
+            remotes.pop(sock, None)
+            try:
+                await sock.close(1008)
+            except Exception:
+                pass
+
+
+def lan_addresses():
+    name = socket.gethostname()
+    urls = [f"http://{name if name.endswith('.local') else name + '.local'}:{PORT}/remote"]
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
+            u.connect(("10.255.255.255", 1))             # no packet is sent; this picks the LAN interface
+            urls.append(f"http://{u.getsockname()[0]}:{PORT}/remote")
+    except OSError:
+        pass
+    return urls
+
+
+PORT = 8765
+show.providers["remote_urls"] = lan_addresses
+
 app = FastAPI(lifespan=lifespan, title="Project Live")
+app.add_middleware(LocalOnly)
 app.mount("/ui", StaticFiles(directory=UI), name="ui")
 
 
@@ -146,6 +234,19 @@ def health():
 @app.get("/")
 def operator():
     return FileResponse(UI / "operator.html")
+
+
+@app.get("/remote")
+def remote_page():
+    return FileResponse(UI / "remote.html")
+
+
+@app.get("/remote.webmanifest")
+def remote_manifest():
+    return JSONResponse({"name": "Project Live Remote", "short_name": "PL Remote", "start_url": "/remote",
+                         "display": "standalone", "background_color": "#000000", "theme_color": "#000000",
+                         "icons": [{"src": "/ui/icon.png", "sizes": "512x512", "type": "image/png"}]},
+                        media_type="application/manifest+json")
 
 
 @app.get("/audience")
@@ -211,6 +312,9 @@ async def handle(c):
         await asyncio.to_thread(show.import_songs, c.get("paths", []))
     elif t == "media_add":
         await asyncio.to_thread(show.media_add, c.get("paths", []))
+    elif t == "remote":
+        show.set_remote(c.get("enabled"), bool(c.get("renew_pin")))
+        await kick_remotes()
     elif t == "osc":
         show.set_osc(c.get("enabled"), c.get("port"))
         await asyncio.to_thread(osc.apply, show.osc["enabled"], show.osc["port"])
@@ -307,7 +411,49 @@ async def ws(sock: WebSocket):
         hub.clients.pop(sock, None)
 
 
+@app.websocket("/rws")
+async def rws(sock: WebSocket):
+    """The iPad / phone remote: PIN first, then the same messages as /ws, show-control commands only."""
+    await sock.accept()
+    host = (sock.client.host if sock.client else "")
+    try:
+        hello = json.loads(await asyncio.wait_for(sock.receive_text(), 10))
+    except Exception:
+        return await sock.close(1008)
+    pin = str(hello.get("pin", ""))
+    if hello.get("type") != "auth" or not pins.check(host, pin, show.remote["pin"]):
+        await sock.send_text(json.dumps({"type": "auth", "ok": False}))
+        return await sock.close(1008)
+    await sock.send_text(json.dumps({"type": "auth", "ok": True}))
+    remotes[sock] = pin
+    q = asyncio.Queue()
+    hub.clients[sock] = q
+    q.put_nowait(json.dumps(show.library_snapshot()))
+    q.put_nowait(json.dumps(show.snapshot()))
+
+    async def writer():
+        while True:
+            await sock.send_text(await q.get())
+
+    w = asyncio.create_task(writer())
+    try:
+        while True:
+            c = json.loads(await sock.receive_text())
+            if remotes.get(sock) != show.remote["pin"] or not show.remote["enabled"]:
+                break
+            if isinstance(c, dict) and remote_cmd_ok(c):
+                await run(c)
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    finally:
+        w.cancel()
+        hub.clients.pop(sock, None)
+        remotes.pop(sock, None)
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8765)
-    uvicorn.run(app, host="127.0.0.1", port=ap.parse_args().port, log_level="warning")
+    PORT = ap.parse_args().port
+    # every interface, so iPads can reach /remote; LocalOnly keeps the rest to this Mac
+    uvicorn.run(app, host="0.0.0.0", port=PORT, log_level="warning")

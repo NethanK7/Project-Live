@@ -12,6 +12,7 @@ ProPresenter:  background  ->  media  ->  slide text  ->  props (logo, timer)
 ->  messages,  with an overall fade to black on top.
 """
 import json
+import secrets
 import threading
 import time
 import uuid
@@ -29,6 +30,7 @@ PRESET_BGS = ("aurora", "sunset", "deep", "forest", "none")
 STAGE_DEFAULT = {"next": True, "clock": True, "section": True, "ai": True, "timer": None}
 AI_DEFAULT = {"music": True, "lyrics": True, "model": "base.en"}
 OSC_DEFAULT = {"enabled": False, "port": 8000}
+new_pin = lambda: f"{secrets.randbelow(10**6):06d}"
 
 
 def settings_path():
@@ -68,6 +70,7 @@ class Show:
         self.stage = {**STAGE_DEFAULT, **s.get("stage", {})}
         self.ai = {**AI_DEFAULT, **s.get("ai", {})}
         self.osc = {**OSC_DEFAULT, **s.get("osc", {})}
+        self.remote = {"enabled": False, "pin": new_pin(), **s.get("remote", {})}   # iPad / phone remote
         self.files = [f for f in s.get("files", []) if Path(f).exists()]
         self.timers = s.get("timers") or [{"id": "t1", "name": "Countdown", "duration": 300,
                                            "running": False, "ends_at": None, "left": 300}]
@@ -79,7 +82,7 @@ class Show:
     def _save_settings(self):
         songlib.write_json(settings_path(), {
             "theme": self.theme, "message": self.message["text"], "stage_message": self.stage_message["text"],
-            "stage": self.stage, "ai": self.ai, "osc": self.osc, "files": self.files, "timers": self.timers})
+            "stage": self.stage, "ai": self.ai, "osc": self.osc, "remote": self.remote, "files": self.files, "timers": self.timers})
 
     def _save_playlists(self):
         songlib.save_playlists(self.playlists)
@@ -139,7 +142,7 @@ class Show:
                     "theme": dict(self.theme), "message": dict(self.message),
                     "stage_message": dict(self.stage_message), "stage": dict(self.stage),
                     "timers": [dict(t) for t in self.timers], "ai": {**self.ai, "custom": songlib.custom_models()},
-                    "osc": dict(self.osc),
+                    "osc": dict(self.osc), "remote": dict(self.remote),
                     "output": self._output(), "preview_output": self._output(preview=True),
                     "stage_timer": self._timer(self.stage["timer"]),
                     "devices": self.devices, "files": list(self.files), "input": dict(self.input),
@@ -440,6 +443,15 @@ class Show:
                 self.osc["enabled"] = bool(enabled)
             if port is not None:
                 self.osc["port"] = min(65535, max(1024, int(port)))
+            self._save_settings()
+        self.changed()
+
+    def set_remote(self, enabled=None, renew_pin=False):
+        with self.lock:
+            if enabled is not None:
+                self.remote["enabled"] = bool(enabled)
+            if renew_pin:                 # signs out every paired iPad and phone
+                self.remote["pin"] = new_pin()
             self._save_settings()
         self.changed()
 

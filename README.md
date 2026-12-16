@@ -22,7 +22,9 @@ No desktop shell? `uv run python -m core.server`, then open http://127.0.0.1:876
 
 The library is kept in `~/Documents/Project Live`. Set `PL_LIBRARY` to use another folder.
 
-### Native operator window (Rust)
+### Native operator window (Rust, experimental)
+
+**The Tauri app is the main app.** New features go into the web UI (`ui/`) only. `native/` is kept as a performance study and is not being extended: it does not have the page bar (Media, Lights, AI and Screens pages), the look editor or the DMX patch dialog.
 
 `native/` is the operator window rebuilt in Rust with egui, drawn on the GPU: about 7% CPU and 90 MB of memory while following a live song. It talks to the same engine over the same WebSocket, so the web UI and the native window can run side by side.
 
@@ -30,7 +32,7 @@ The library is kept in `~/Documents/Project Live`. Set `PL_LIBRARY` to use anoth
 cd native && cargo run --release   # starts the engine itself if it is not already running
 ```
 
-It has everything the web operator window has: library, playlists (drag to add and reorder), song editor with arrangements, slide grid, Preview / Program and Take, layers, Show / Messages / Lights / Pad / AI tabs, timers, media, Teach, inputs with level and clip, the drone pad (synthesised in Rust), ⌘K palette, settings and every keyboard shortcut. Audience and Stage open as native GPU windows; pick a display for each under Screens and on a second display it opens fullscreen (F or a double-click toggles it). Videos play on the monitors and output windows (picture only, decoded by ffmpeg: `brew install ffmpeg`); the video's sound is not played yet. The web UI (`ui/`) and the Tauri app stay as they are.
+It covers the web operator window as it was before the pages were added: library, playlists (drag to add and reorder), song editor with arrangements, slide grid, Preview / Program and Take, layers, Show / Messages / Lights / Pad / AI tabs, timers, media, Teach, inputs with level and clip, the drone pad (synthesised in Rust), ⌘K palette, settings and every keyboard shortcut. Audience and Stage open as native GPU windows; pick a display for each under Screens and on a second display it opens fullscreen (F or a double-click toggles it). Videos play on the monitors and output windows (picture only, decoded by ffmpeg: `brew install ffmpeg`); the video's sound is not played yet. The web UI (`ui/`) and the Tauri app stay as they are.
 
 ## A five-minute demo
 
@@ -69,12 +71,17 @@ It has everything the web operator window has: library, playlists (drag to add a
         │ loads http://127.0.0.1:8765
         ▼
  UI (ui/, HTML/CSS/JS)               operator.html · audience.html · stage.html
+   op/main.js     entry point: connects the WebSocket (load order is listed at the top)
+   op/core.js     helpers, state, message handling      op/views.js     toolbar, sidebar, slides, monitors
+   op/inspector.js  right-hand tabs                      op/pages.js     Media · Lights · AI · Screens pages
+   op/lights.js   look editor, DMX patch                 op/panels.js    dock, song editor, screens, settings
+   op/events.js   clicks and keyboard                    op/pad.js · op/palette.js  drone pad · ⌘K
         │ one WebSocket: commands up; library / state / live / lights messages down
         ▼
  Core (core/, Python, FastAPI)
    show.py      single source of truth: slides, layers, theme, timers, playlists, media
    listener.py  audio in → music detector + lyric detector → show.ai_slide()
-   lighting.py  looks, fades, music reaction → Art-Net / sACN at 40 fps
+   lighting.py  lighting console: looks with effects, fixture groups, movers, per-song looks → Art-Net / sACN at 40 fps
    osc.py       OSC remote · server.py WebSocket, HTTP API, media streaming
    songs.py     library on disk (atomic JSON writes), import
         ▼
@@ -96,8 +103,11 @@ It has everything the web operator window has: library, playlists (drag to add a
 | B · L · M · P · ⇧P | Fade to black · logo · stop media · drone pad · Auto Pad |
 | ⌘L · ⌘N · ⌘F · ⌘, | Listen · new song · search · settings |
 | ⌘K · ⌘1–5 · ⌘\ | Command palette · Inspector tabs · sidebar |
+| ⇧1–5 | Pages: Media · Show · Lights · AI · Screens |
 
 ## Remote control
+
+**iPad and phone remote.** Turn it on in Settings › Remote control. On any iPad, iPhone or Android phone on the same Wi-Fi, open the address shown there (for example `http://your-mac.local:8765/remote`) and enter the 6-digit PIN. Add it to the Home Screen and it opens fullscreen like an app. It shows Program and Preview with Take, Next / Prev / Black, the slides of the song (tap to go live), the setlist, lighting looks with blackout, flash and master, messages to the audience and the band, timers, the slide mode and Listen. It cannot change songs, media, files or settings; five wrong PINs lock that device out for a minute; New PIN signs every device out. Everything else the engine serves (the operator window, `/ws`, `/api`, media) only answers this Mac. The first time, macOS asks whether Python may accept incoming connections: allow it.
 
 OSC (turn it on in Settings › Remote control, default UDP 8000): `/pl/next`, `/pl/prev`, `/pl/take`, `/pl/black`, `/pl/clear/all|slide|media|props|messages`, `/pl/mode/manual|assist|auto`, `/pl/slide <n>`, `/pl/look/<Name>`, `/pl/listen/start|stop`, `/pl/message/show|hide`, `/pl/timer/<id>/start|pause|reset`.
 
@@ -140,7 +150,7 @@ What moved the numbers: fitting the tracker's settings to these recordings with 
 uv run pytest -q
 ```
 
-34 tests cover: tracking accuracy on synthetic performances, teach-then-follow end to end, show state (layers, Take, Assist and Auto, arrangements, playlists, timers, media, import), OSC parsing and UDP, Art-Net and sACN packet layout and sending, lighting fades and music reaction, the lyric tracker (forward flow, echoes, real repeats, song switching), real speech through Whisper, lyric-driven Auto mode end to end, crash restore, input channels, a dropped audio interface reconnecting, the Auto confidence gate, operator clicks moving the AI, the lighting flash cap, and session-log labelling and training. The speech tests use the macOS `say` voice and download the Whisper model on the first run.
+55 tests cover: tracking accuracy on synthetic performances, teach-then-follow end to end, show state (layers, Take, Assist and Auto, arrangements, playlists, timers, media, import), OSC parsing and UDP, Art-Net and sACN packet layout and sending, lighting fades and music reaction, the lyric tracker (forward flow, echoes, real repeats, song switching), real speech through Whisper, lyric-driven Auto mode end to end, crash restore, input channels, a dropped audio interface reconnecting, the Auto confidence gate, operator clicks moving the AI, the lighting flash cap (3 a second), custom looks and effects, fixture groups, movers, per-song looks and old-settings upgrade, and session-log labelling and training. The speech tests use the macOS `say` voice and download the Whisper model on the first run.
 
 ## Training the AI on your own services
 

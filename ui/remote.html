@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="PL Remote">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="/remote.webmanifest">
+<link rel="apple-touch-icon" href="/ui/icon.png">
+<link rel="icon" href="/ui/logo-mark.png">
+<title>Project Live Remote</title>
+<!-- The iPad / phone remote. Talks to /rws: PIN first, then the same library/state messages as the
+     operator window. The engine only accepts show-control commands from here (REMOTE_CMDS in core/server.py). -->
+<style>
+  :root { --bg: #000; --card: #161618; --card-2: #232326; --sep: rgba(255,255,255,.1); --label: #f5f5f7; --label-2: rgba(235,235,245,.6);
+    --label-3: rgba(235,235,245,.35); --accent: #0a84ff; --program: #ff453a; --preview: #30d158; --r: 16px; color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--label); font: 15px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    -webkit-user-select: none; user-select: none; -webkit-font-smoothing: antialiased; overscroll-behavior: none; }
+  button { font: inherit; color: inherit; border: 0; background: var(--card-2); border-radius: 12px; padding: 0 14px; min-height: 44px; font-weight: 600; touch-action: manipulation; }
+  button:active { transform: scale(.97); filter: brightness(1.3); }
+  button.on { background: var(--accent); color: #fff; }
+  button.red { background: var(--program); color: #fff; }
+  input, textarea { font: inherit; color: inherit; background: var(--card-2); border: 0; border-radius: 12px; padding: 12px 14px; width: 100%; -webkit-user-select: text; user-select: text; }
+  [hidden] { display: none !important; }
+  .k { font: 600 11px ui-monospace, "SF Mono", monospace; letter-spacing: .06em; color: var(--label-3); text-transform: uppercase; }
+
+  /* login */
+  #login { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px; text-align: center; }
+  #login img { width: 64px; }
+  #login h1 { margin: 0; font-size: 26px; letter-spacing: -.02em; }
+  #login p { margin: 0; color: var(--label-2); max-width: 340px; }
+  #pin { max-width: 260px; text-align: center; font: 700 30px ui-monospace, "SF Mono", monospace; letter-spacing: .35em; }
+  #login button { width: 260px; background: var(--accent); color: #fff; min-height: 50px; }
+  #loginErr { color: var(--program); min-height: 20px; }
+
+  /* app */
+  #app { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--sep); }
+  header .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--program); flex: none; }
+  header .dot.ok { background: var(--preview); box-shadow: 0 0 8px var(--preview); }
+  header .t { font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .seg { display: inline-flex; background: var(--card-2); border-radius: 12px; padding: 3px; gap: 2px; }
+  .seg button { min-height: 34px; background: transparent; padding: 0 12px; font-size: 14px; color: var(--label-2); border-radius: 9px; }
+  .seg button.sel { background: #48484c; color: #fff; }
+  #listen.on { background: var(--program); }
+  main { overflow-y: auto; padding: 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; }
+  @media (max-width: 520px) { header .seg { order: 3; width: 100%; } header .seg button { flex: 1; } }
+  @media (min-width: 900px) { main { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); } .wide { grid-column: 1 / -1; } }
+
+  .pgm { position: relative; border-radius: var(--r); padding: 16px 18px 18px; background: radial-gradient(120% 120% at 0 0, rgba(255,69,58,.16), transparent 60%), var(--card); box-shadow: 0 0 0 2px var(--program); }
+  .pgm.black { box-shadow: 0 0 0 2px #555; background: var(--card); }
+  .pgm .txt { font-size: clamp(20px, 3.2vw, 30px); font-weight: 600; line-height: 1.3; margin: 10px 0 4px; white-space: pre-line; min-height: 2.6em; }
+  .pgm .nxt { color: var(--label-2); white-space: pre-line; font-size: 15px; }
+  .pre { margin-top: 12px; display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 12px; background: rgba(48,209,88,.12); box-shadow: inset 0 0 0 1px rgba(48,209,88,.45); }
+  .pre .p { flex: 1; min-width: 0; white-space: pre-line; font-size: 14px; }
+  .pre button { background: var(--preview); color: #000; min-width: 96px; min-height: 50px; font-size: 17px; }
+
+  .card { border-radius: var(--r); background: var(--card); padding: 14px; }
+  .card h2 { margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
+  .tabs { display: flex; gap: 6px; overflow-x: auto; }
+  .tabs button { flex: 1; min-height: 40px; background: transparent; color: var(--label-2); }
+  .tabs button.sel { background: var(--card-2); color: #fff; }
+  .slides { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 12px; }
+  .slide { text-align: left; min-height: 92px; padding: 10px 12px; border-radius: 12px; background: var(--card-2); display: flex; flex-direction: column; gap: 6px; box-shadow: inset 3px 0 0 var(--c, #666); }
+  .slide .s { font: 600 10.5px ui-monospace, monospace; color: var(--label-3); text-transform: uppercase; }
+  .slide .x { font-weight: 500; font-size: 13.5px; white-space: pre-line; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+  .slide.live { box-shadow: inset 3px 0 0 var(--c, #666), 0 0 0 2px var(--program); }
+  .slide.prev { box-shadow: inset 3px 0 0 var(--c, #666), 0 0 0 2px var(--preview); }
+  .list { display: grid; gap: 6px; margin-top: 12px; }
+  .list button { text-align: left; display: flex; align-items: center; gap: 10px; min-height: 52px; }
+  .list button .sub { color: var(--label-3); font-weight: 400; margin-left: auto; font-size: 13px; }
+  .list button.live { box-shadow: 0 0 0 2px var(--program); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin-top: 12px; }
+  .look { min-height: 74px; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; background: linear-gradient(135deg, var(--a), var(--b)); color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+  .look.sel { box-shadow: 0 0 0 3px #fff; }
+  .row { display: flex; gap: 10px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+  .row > * { flex: 1; }
+  input[type=range] { -webkit-appearance: none; appearance: none; padding: 0; height: 36px; background: transparent; }
+  input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--card-2); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -11px; border-radius: 50%; background: #fff; }
+  .timer { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  .timer b { font: 700 22px ui-monospace, monospace; flex: 1; }
+  .timer button { min-width: 64px; }
+
+  footer { display: grid; grid-template-columns: 1fr 1.4fr 1fr; gap: 10px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--sep); background: rgba(0,0,0,.85); backdrop-filter: blur(20px); }
+  footer button { min-height: 64px; font-size: 18px; }
+  footer #next { background: var(--accent); color: #fff; }
+</style>
+</head>
+<body>
+<div id="login">
+  <img src="/ui/logo-mark.png" alt="">
+  <h1>Project Live Remote</h1>
+  <p>Enter the PIN shown on the Mac in Settings › Remote control.</p>
+  <input id="pin" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="••••••">
+  <button id="go">Connect</button>
+  <div id="loginErr"></div>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <span class="dot" id="dot"></span><span class="t" id="plName">Project Live</span>
+    <div class="seg" id="mode"><button data-mode="manual">Manual</button><button data-mode="assist">Assist</button><button data-mode="auto">Auto</button></div>
+    <button id="listen">Listen</button>
+  </header>
+  <main>
+    <section>
+      <div class="pgm" id="pgm"><div class="k" id="pgmK">Program</div><div class="txt" id="pgmTxt"></div><div class="nxt" id="pgmNext"></div>
+        <div class="pre" id="pre" hidden><div class="p"><div class="k" style="color:var(--preview)">Preview</div><span id="preTxt"></span></div><button id="take">TAKE</button></div></div>
+    </section>
+    <section class="card">
+      <div class="tabs" id="tabs"><button data-tab="slides">Slides</button><button data-tab="setlist">Setlist</button><button data-tab="lights">Lights</button><button data-tab="stage">Stage</button></div>
+      <div id="panel"></div>
+    </section>
+  </main>
+  <footer><button id="prev">◀ Prev</button><button id="next">Next ▶</button><button id="black">Black</button></footer>
+</div>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const COLORS = [['pre-chorus', '#ff9f0a'], ['chorus', '#ff375f'], ['bridge', '#bf5af2'], ['verse', '#0a84ff'], ['tag', '#ffd60a']];
+const color = n => (COLORS.find(([k]) => String(n).toLowerCase().includes(k)) || [0, '#8e8e93'])[1];
+const mmss = t => { t = Math.max(0, Math.round(t)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+let L = null, S = null, ws = null, wait = 500, tab = localStorage.getItem('plr.tab') || 'slides', viewSong = null;
+let pin = localStorage.getItem('plr.pin') || '';
+
+function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); if (navigator.vibrate) navigator.vibrate(8); }
+function connect() {
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/rws`);
+  let refused = false;
+  ws.onopen = () => ws.send(JSON.stringify({ type: 'auth', pin }));
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.type === 'auth') {
+      if (!m.ok) { refused = true; localStorage.removeItem('plr.pin'); showLogin('Wrong PIN, or too many tries: wait a minute.'); return; }
+      wait = 500; localStorage.setItem('plr.pin', pin);
+      $('#login').hidden = true; $('#app').hidden = false; $('#dot').classList.add('ok');
+    }
+    else if (m.type === 'library') { L = m; render(); }
+    else if (m.type === 'state') { S = m; render(); }
+  };
+  ws.onclose = () => {
+    $('#dot').classList.remove('ok');
+    if (refused) return;                                  // back at the PIN screen
+    setTimeout(connect, wait); wait = Math.min(wait * 2, 4000);
+  };
+}
+function showLogin(err) { $('#app').hidden = true; $('#login').hidden = false; $('#loginErr').textContent = err || ''; $('#pin').value = ''; }
+$('#go').onclick = () => { pin = $('#pin').value.trim(); if (pin) { $('#loginErr').textContent = 'Connecting…'; $('#login').hidden = true; connect(); } };
+$('#pin').onkeydown = e => { if (e.key === 'Enter') $('#go').click(); };
+
+const song = id => L?.songs.find(s => s.id === id);
+const slides = s => s ? s.sections.flatMap(sec => sec.slides.map(sl => ({ ...sl, sec: sec.name }))) : [];
+const slideText = (s, i) => slides(s).find(x => x.i === i)?.text || '';
+
+function render() {
+  if (!L || !S) return;
+  const live = song(S.live.song), o = S.output, P = S.preview;
+  const pl = L.playlists.lists.find(p => p.id === L.playlists.active);
+  $('#plName').textContent = pl ? pl.name : 'Project Live';
+  document.querySelectorAll('#mode button').forEach(b => b.classList.toggle('sel', b.dataset.mode === S.mode));
+  const listening = S.audio.mode === 'listen';
+  $('#listen').classList.toggle('on', listening); $('#listen').textContent = listening ? 'Stop' : 'Listen';
+  $('#pgm').classList.toggle('black', !!S.black);
+  $('#pgmK').textContent = S.black ? 'Program · faded to black' : o.title ? `Program · ${o.title} · ${o.section} · ${o.index + 1}/${o.count}` : 'Program · empty';
+  $('#pgmTxt').textContent = o.text || '';
+  const nx = live && S.live.slide != null ? slideText(live, S.live.slide + 1) : '';
+  $('#pgmNext').textContent = nx ? 'Next: ' + nx : '';
+  $('#pre').hidden = !P;
+  if (P) $('#preTxt').textContent = (P.by === 'ai' ? 'AI suggests: ' : '') + slideText(song(P.song), P.slide);
+  $('#black').classList.toggle('red', !!S.black);
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('sel', b.dataset.tab === tab));
+  const panel = $('#panel');
+  if (panel.contains(document.activeElement) && document.activeElement.matches('input, textarea')) return;  // never fight typing
+  panel.innerHTML = ({ slides: slidesTab, setlist: setlistTab, lights: lightsTab, stage: stageTab })[tab]();
+}
+function slidesTab() {
+  const s = song(viewSong) || song(S.live.song) || L.songs[0];
+  if (!s) return '<p class="k" style="margin-top:14px">No songs yet</p>';
+  return `<div class="row"><b style="font-size:18px">${esc(s.title)}</b><span class="k" style="flex:0">${s.key ? esc(s.key) : ''}</span></div>
+    <div class="slides">${slides(s).map(x => {
+      const isLive = S.live.song === s.id && S.live.slide === x.i, isPre = S.preview && S.preview.song === s.id && S.preview.slide === x.i;
+      return `<button class="slide ${isLive ? 'live' : isPre ? 'prev' : ''}" style="--c:${color(x.sec)}" data-go="${esc(s.id)}" data-i="${x.i}">
+        <span class="s">${x.i + 1} · ${esc(x.sec)}</span><span class="x">${esc(x.text)}</span></button>`;
+    }).join('')}</div>`;
+}
+function setlistTab() {
+  const pl = L.playlists.lists.find(p => p.id === L.playlists.active);
+  const items = pl ? pl.items.filter(i => i.type === 'song').map(i => song(i.id)).filter(Boolean) : L.songs;
+  return `${L.playlists.lists.length > 1 ? `<div class="tabs" style="margin-top:12px">${L.playlists.lists.map(p =>
+      `<button class="${p.id === L.playlists.active ? 'sel' : ''}" data-pl="${esc(p.id)}">${esc(p.name)}</button>`).join('')}</div>` : ''}
+    <div class="list">${items.map((s, n) => `<button class="${S.live.song === s.id ? 'live' : ''}" data-song="${esc(s.id)}">
+      <span class="k" style="width:22px">${n + 1}</span>${esc(s.title)}<span class="sub">${esc(s.key || '')}</span></button>`).join('') || '<p class="k">Empty setlist</p>'}</div>`;
+}
+function lightsTab() {
+  const g = S.lighting;
+  if (!g) return '<p class="k" style="margin-top:14px">Lighting is not available</p>';
+  return `<div class="row"><button class="${g.blackout ? 'red' : ''}" data-light="blackout">${g.blackout ? 'Blackout on' : 'Blackout'}</button><button data-light="flash">Flash</button></div>
+    <div class="row"><span class="k" style="flex:0">Master</span><input type="range" min="0" max="1" step="0.01" value="${g.master}" id="master"></div>
+    <div class="grid">${g.looks.map(l => { const c = l.colors?.length ? l.colors : ['#000'];
+      return `<button class="look ${g.look === l.name ? 'sel' : ''}" style="--a:${esc(c[0])};--b:${esc(c[c.length - 1])}" data-look="${esc(l.name)}">${esc(l.name)}</button>`; }).join('')}</div>`;
+}
+function stageTab() {
+  const t = S.timers || [];
+  return `<div class="row"><button data-clear="slide">Clear lyrics</button><button data-clear="all">Clear all</button><button class="${S.props.logo ? 'on' : ''}" data-logo>Logo</button></div>
+    <div class="k" style="margin-top:16px">Message to the audience</div>
+    <div class="row"><input id="msg" placeholder="Message" value="${esc(S.message.text)}"><button style="flex:0 0 96px" class="${S.message.on ? 'on' : ''}" data-msg>${S.message.on ? 'Hide' : 'Show'}</button></div>
+    <div class="k" style="margin-top:16px">Message to the band (stage display)</div>
+    <div class="row"><input id="smsg" placeholder="e.g. One more chorus" value="${esc(S.stage_message.text)}"><button style="flex:0 0 96px" class="${S.stage_message.on ? 'on' : ''}" data-smsg>${S.stage_message.on ? 'Hide' : 'Show'}</button></div>
+    ${t.length ? `<div class="k" style="margin-top:16px">Timers</div>${t.map(x => `<div class="timer" data-timer="${esc(x.id)}"><span style="flex:1">${esc(x.name)}</span>
+      <b data-left="${x.running ? x.ends_at : ''}">${mmss(x.left)}</b>
+      <button class="${x.running ? 'on' : ''}" data-t="${x.running ? 'pause' : 'start'}">${x.running ? 'Pause' : 'Start'}</button><button data-t="reset">Reset</button></div>`).join('')}` : ''}`;
+}
+setInterval(() => document.querySelectorAll('[data-left]').forEach(b => { if (b.dataset.left) b.textContent = mmss(Number(b.dataset.left) - Date.now() / 1000); }), 500);
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return;
+  const d = t.dataset;
+  if (d.mode) send({ type: 'mode', value: d.mode });
+  else if (d.tab) { tab = d.tab; localStorage.setItem('plr.tab', tab); render(); }
+  else if (d.go) send({ type: 'go', song: d.go, slide: Number(d.i) });
+  else if (d.song) { viewSong = d.song; tab = 'slides'; render(); }
+  else if (d.pl) send({ type: 'playlist_activate', id: d.pl });
+  else if (d.look) send({ type: 'light_look', name: d.look });
+  else if (d.light === 'blackout') send({ type: 'light_set', key: 'blackout', value: !S.lighting.blackout });
+  else if (d.light === 'flash') send({ type: 'light_set', key: 'flash', value: true });
+  else if (d.clear) send({ type: 'clear', layer: d.clear });
+  else if ('logo' in d) send({ type: 'prop', key: 'logo', value: !S.props.logo });
+  else if ('msg' in d) send({ type: 'message', text: $('#msg').value, on: !S.message.on });
+  else if ('smsg' in d) send({ type: 'message', stage: true, text: $('#smsg').value, on: !S.stage_message.on });
+  else if (d.t) send({ type: 'timer', id: t.closest('[data-timer]').dataset.timer, cmd: d.t });
+  else if (t.id === 'take') send({ type: 'take' });
+  else if (t.id === 'next') send({ type: 'step', delta: 1 });
+  else if (t.id === 'prev') send({ type: 'step', delta: -1 });
+  else if (t.id === 'black') send({ type: 'black' });
+  else if (t.id === 'listen') send({ type: S.audio.mode === 'listen' ? 'audio_stop' : 'listen_start' });
+});
+document.addEventListener('change', e => { if (e.target.id === 'master') send({ type: 'light_set', key: 'master', value: Number(e.target.value) }); });
+
+if (pin) connect(); else showLogin();
+</script>
+</body>

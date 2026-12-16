@@ -192,6 +192,10 @@ async function renderSettings() {
     <p>The speech model downloads once, the first time you listen with Lyrics on, then runs on this Mac with no internet.</p>
     <p>Every listening session is saved to <code>${esc(S.library_path || '')}/sessions</code>: what the AI decided and what you corrected. That is training data for a better model later.</p>`;
   if (setPane === 'remote') p.innerHTML = `<h3>Remote control</h3>
+    <div class="panel"><div class="prow"><span>iPad and phone remote<div class="sub">Run the show from any tablet or phone on the same Wi-Fi</div></span><input type="checkbox" class="switch" data-remote ${S.remote.enabled ? 'checked' : ''}></div>
+      ${S.remote.enabled ? `<div class="prow col"><span>On the iPad, open Safari and go to</span>${(S.remote_urls || []).map(u => `<code class="big-url">${esc(u)}</code>`).join('')}</div>
+      <div class="prow"><span>PIN</span><span class="pin">${esc(S.remote.pin)}</span><button class="btn sm" data-do="renewpin" title="Every connected iPad and phone has to enter the new PIN">New PIN</button></div>` : ''}</div>
+    <p>Then tap Share › Add to Home Screen, so it opens fullscreen like an app. The remote can run slides, Take, modes, Listen, messages, timers, looks and blackout. It cannot change songs, media or settings.</p>
     <div class="panel"><div class="prow"><span>OSC over the network<div class="sub">Companion, Stream Deck, TouchOSC, QLab</div></span><input type="checkbox" class="switch" data-osc ${S.osc.enabled ? 'checked' : ''}></div>
       <div class="prow"><span>UDP port</span><input class="field" style="width:90px" type="number" id="oscPort" value="${S.osc.port}" min="1024" max="65535"></div></div>
     <p>OSC addresses: <code>/pl/next</code> <code>/pl/prev</code> <code>/pl/take</code> <code>/pl/black</code> <code>/pl/clear/all</code> <code>/pl/clear/slide</code> <code>/pl/mode/auto</code> <code>/pl/slide 3</code> <code>/pl/look/Warm</code> <code>/pl/listen/start</code> <code>/pl/timer/&lt;id&gt;/start</code></p>
