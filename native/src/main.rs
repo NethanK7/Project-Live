@@ -105,7 +105,7 @@ impl App {
         let engine = if std::net::TcpStream::connect(ADDR).is_err() {
             use std::os::unix::process::CommandExt;
             // its own process group, so closing the window stops uv *and* the Python engine under it
-            Command::new("uv").args(["run", "python", "-m", "core.server"]).current_dir(root).process_group(0).spawn().ok()
+            Command::new("uv").args(["run", "python", "-m", "conductor"]).current_dir(root).process_group(0).spawn().ok()
         } else {
             None
         };

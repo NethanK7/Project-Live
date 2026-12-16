@@ -6,8 +6,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from core.songs import SAMPLES, parse_text  # noqa: E402
-from engine.lyrics import LyricIndex, LyricTracker  # noqa: E402
+from conductor.model.songs import SAMPLES, parse_text  # noqa: E402
+from conductor.recognition.lyrics import LyricIndex, LyricTracker  # noqa: E402
 
 
 def index():
@@ -63,7 +63,7 @@ def test_switches_song_after_the_old_one_stops_matching():
 def test_real_speech_through_the_model(tmp_path):
     """Spoken lyrics from the Mac's voice, through Whisper, to the right slide."""
     import librosa
-    from engine.lyrics import Transcriber
+    from conductor.recognition.lyrics import Transcriber
     wav = tmp_path / "say.aiff"
     subprocess.run(["say", "-o", str(wav), "Through many dangers, toils and snares, I have already come"], check=True)
     y, _ = librosa.load(str(wav), sr=16000, mono=True)
@@ -75,9 +75,9 @@ def test_real_speech_through_the_model(tmp_path):
 @pytest.mark.skipif(sys.platform != "darwin", reason="uses the macOS speech synthesiser")
 def test_listener_follows_sung_lyrics_in_auto_mode(tmp_path, monkeypatch):
     """End to end with no recording of the song: audio file -> Whisper -> slides change by themselves."""
-    from core import songs as songlib
-    from core.listener import Listener
-    from core.show import Show
+    from conductor.model import songs as songlib
+    from conductor.modules.ai.listener import Listener
+    from conductor.model.show import Show
     monkeypatch.setattr(songlib, "SONG_DIR", tmp_path / "songs")
     monkeypatch.setattr(songlib, "REF_DIR", tmp_path / "refs")
     monkeypatch.setenv("PL_MUTE", "1")

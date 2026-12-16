@@ -1,6 +1,6 @@
 #!/bin/sh
 # Copies what the release app needs to run the engine without the repo:
-#   src-tauri/staged/engine/  core/, engine/, ui/, pyproject.toml, uv.lock, python-version
+#   src-tauri/staged/engine/  conductor/, ui/, pyproject.toml, uv.lock, python-version
 #                             (bundled as Contents/Resources/engine)
 #   src-tauri/staged/bin/     the uv binary (bundled as Contents/MacOS/uv)
 # Run by `npm run build` before `tauri build`.
@@ -29,7 +29,7 @@ py=${py:-3.12}
 
 rm -rf "$out"
 mkdir -p "$out/engine" "$out/bin"
-for d in core engine ui; do
+for d in conductor ui; do
   rsync -a --exclude '__pycache__' --exclude '*.pyc' --exclude '.DS_Store' --exclude 'tests' "$repo/$d" "$out/engine/"
 done
 cp "$repo/pyproject.toml" "$repo/uv.lock" "$out/engine/"

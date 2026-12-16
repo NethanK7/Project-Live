@@ -42,7 +42,7 @@ enum Engine {
 }
 
 fn is_root(dir: &Path) -> bool {
-    dir.join("core").join("server.py").is_file()
+    dir.join("conductor").join("__main__.py").is_file()
 }
 
 /// Where the folder the user picked is remembered between launches.
@@ -82,7 +82,7 @@ fn find_root(app: &AppHandle) -> Result<Engine, String> {
     }
 
     app.dialog()
-        .message("Project Live could not find its engine.\n\nChoose the Project Live folder (the one that contains the core folder).")
+        .message("Project Live could not find its engine.\n\nChoose the Project Live folder (the one that contains the conductor folder).")
         .title("Project Live")
         .kind(MessageDialogKind::Info)
         .blocking_show();
@@ -102,7 +102,7 @@ fn find_root(app: &AppHandle) -> Result<Engine, String> {
             return repo(picked);
         }
         app.dialog()
-            .message(format!("{} is not the Project Live folder (it has no core/server.py). Please choose again.", picked.display()))
+            .message(format!("{} is not the Project Live folder (it has no conductor folder). Please choose again.", picked.display()))
             .title("Project Live")
             .kind(MessageDialogKind::Warning)
             .blocking_show();
@@ -132,11 +132,11 @@ fn repo_command(root: &Path) -> Command {
     let venv_python = root.join(".venv").join("bin").join("python");
     let mut cmd = if venv_python.exists() {
         let mut c = Command::new(venv_python);
-        c.args(["-m", "core.server", "--port", &port]);
+        c.args(["-m", "conductor", "--port", &port]);
         c
     } else {
         let mut c = Command::new("uv");
-        c.args(["run", "python", "-m", "core.server", "--port", &port]);
+        c.args(["run", "python", "-m", "conductor", "--port", &port]);
         c
     };
     // An app opened from Finder gets a minimal PATH; add the usual places `uv` lives.
@@ -264,7 +264,7 @@ fn start_bundled_core(app: &AppHandle, root: PathBuf) -> Result<(), String> {
             .map_err(|e| format!("Could not open {}: {e}", log_path.display()))?;
         let log_err = log.try_clone().map_err(|e| e.to_string())?;
         let mut cmd = Command::new(&python);
-        cmd.args(["-m", "core.server", "--port", &port().to_string()]);
+        cmd.args(["-m", "conductor", "--port", &port().to_string()]);
         bundled_env(&mut cmd, &root, &dirs);
         cmd.stdin(Stdio::null()).stdout(log).stderr(log_err);
         Ok(cmd)

@@ -10,11 +10,11 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from core import listener as listener_mod  # noqa: E402
-from core import songs as songlib  # noqa: E402
-from core.audio import MicSource  # noqa: E402
-from core.show import Show  # noqa: E402
-from engine.features import HOP  # noqa: E402
+from conductor.modules.ai import listener as listener_mod  # noqa: E402
+from conductor.model import songs as songlib  # noqa: E402
+from conductor.modules.sound.devices import MicSource  # noqa: E402
+from conductor.model.show import Show  # noqa: E402
+from conductor.recognition.music.features import HOP  # noqa: E402
 
 
 @pytest.fixture
@@ -118,7 +118,7 @@ def test_auto_only_puts_confident_changes_on_screen(lib):
 
 
 def test_operator_click_moves_the_lyric_tracker(lib):
-    from engine.lyrics import LyricIndex, LyricTracker
+    from conductor.recognition.lyrics import LyricIndex, LyricTracker
     show = Show()
     lst = listener_mod.Listener(show)
     lst.mode = "listen"

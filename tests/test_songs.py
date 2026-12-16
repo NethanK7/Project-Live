@@ -2,7 +2,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from core.songs import arranged, flat, import_file, parse_text, slugify  # noqa: E402
+from conductor.model.songs import arranged, flat, import_file, parse_text, slugify  # noqa: E402
 
 
 def test_parse_text_handles_sections_and_implicit_slides():

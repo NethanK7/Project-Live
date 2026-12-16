@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from core.server import PinGuard, remote_allowed, remote_cmd_ok  # noqa: E402
+from conductor.server import PinGuard, remote_allowed, remote_cmd_ok  # noqa: E402
 
 
 def test_only_this_mac_reaches_the_operator_and_the_remote_needs_turning_on():

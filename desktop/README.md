@@ -1,14 +1,14 @@
 # Project Live desktop app
 
 A small Tauri shell around the Python engine. It starts the engine
-(`python -m core.server`), waits for `GET /health`, then opens the operator
+(`python -m conductor`), waits for `GET /health`, then opens the operator
 window at `http://127.0.0.1:<port>/`. Quitting the app stops the engine.
 
 ## Dev vs release
 
 | | `npm start` (dev, `tauri dev`) | `npm run build` (release `.app` / `.dmg`) |
 |---|---|---|
-| Engine code | this repo (`core/`, `engine/`, `ui/`) | a copy bundled in the app: `Project Live.app/Contents/Resources/engine` |
+| Engine code | this repo (`conductor/`, `ui/`) | a copy bundled in the app: `Project Live.app/Contents/Resources/engine` |
 | Python | the repo's `.venv` (or `uv run` if there is none) | its own environment in Application Support, created on first launch |
 | uv | yours, on `PATH` | bundled: `Project Live.app/Contents/MacOS/uv` |
 | Needs the repo? | yes | no. It runs on any Apple Silicon Mac |
@@ -20,8 +20,8 @@ How the app finds the engine, in order:
 4. A folder picked before (only when there is no bundled engine).
 5. Otherwise it asks you to pick the repo folder.
 
-`npm run build` first runs `scripts/stage-engine.sh`. That script copies `core/`,
-`engine/`, `ui/`, `pyproject.toml`, `uv.lock` and your `uv` binary into
+`npm run build` first runs `scripts/stage-engine.sh`. That script copies `conductor/`,
+`ui/`, `pyproject.toml`, `uv.lock` and your `uv` binary into
 `src-tauri/staged/` (gitignored). It also writes the Python version to use,
 taken from `.python-version` or else the repo's `.venv`. Then it runs
 `tauri build --config src-tauri/tauri.release.conf.json`, and that config adds the

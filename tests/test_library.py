@@ -5,8 +5,8 @@ import numpy as np
 import soundfile as sf
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from engine.features import SR  # noqa: E402
-from engine.library import build_library, load_library  # noqa: E402
+from conductor.recognition.music.features import SR  # noqa: E402
+from conductor.recognition.music.library import build_library, load_library  # noqa: E402
 
 
 def test_build_and_load_library_roundtrip(tmp_path):

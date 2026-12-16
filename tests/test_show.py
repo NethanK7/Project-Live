@@ -8,9 +8,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from core import songs as songlib  # noqa: E402
-from core.osc import OscServer, message, parse, to_command  # noqa: E402
-from core.show import Show  # noqa: E402
+from conductor.model import songs as songlib  # noqa: E402
+from conductor.modules.remote.osc import OscServer, message, parse, to_command  # noqa: E402
+from conductor.model.show import Show  # noqa: E402
 
 
 @pytest.fixture
@@ -147,8 +147,8 @@ def test_osc_over_udp(show):
 
 
 def test_clear_all_and_stage_message(tmp_path, monkeypatch):
-    from core import songs
-    from core.show import Show
+    from conductor.model import songs
+    from conductor.model.show import Show
 
     monkeypatch.setattr(songs, "SONG_DIR", tmp_path / "songs")
     monkeypatch.setattr(songs, "REF_DIR", tmp_path / "refs")

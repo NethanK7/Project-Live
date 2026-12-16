@@ -18,7 +18,7 @@ npm start                        # opens Project Live
 
 `npm run build` in `desktop/` makes a standalone `Project Live.app` and `.dmg` in `desktop/src-tauri/target/release/bundle/`. The first launch on a new Mac sets up its own Python engine (about 50 s, needs the internet once); later launches start in under a second. See [desktop/README.md](desktop/README.md).
 
-No desktop shell? `uv run python -m core.server`, then open http://127.0.0.1:8765. The audience output is at `/audience` and the stage display at `/stage`.
+No desktop shell? `uv run python -m conductor`, then open http://127.0.0.1:8765. The audience output is at `/audience` and the stage display at `/stage`.
 
 The library is kept in `~/Documents/Project Live`. Set `PL_LIBRARY` to use another folder.
 
@@ -64,46 +64,73 @@ It covers the web operator window as it was before the pages were added: library
 | Control | Keyboard shortcuts, OSC over UDP (Companion, Stream Deck, TouchOSC, QLab), an HTTP API |
 | Data | Every listening session is logged to `sessions/*.jsonl` (what the AI decided and what the operator corrected) as training data for the decision model |
 
+## Project layout
+
+```
+conductor/   the engine (Python): python -m conductor
+ui/          the operator window, the audience and stage outputs, the iPad remote (HTML/CSS/JS)
+desktop/     the Mac app (Tauri): starts the engine and opens the windows
+native/      an experimental operator window in Rust (performance study)
+lab/         research: evaluation and training scripts, the Whisper notebook, test audio and results
+tests/       uv run pytest -q
+assets/      logo
+```
+
 ## Architecture
 
 Model, view and controller, with every feature as a **module** on both sides. Optional modules (AI, Lights, Drone pad) can be turned off in Settings › Modules: the engine stops them and refuses their commands, and their pages, buttons and shortcuts disappear.
 
 ```
- View (ui/)                     operator.html is only a frame; everything in it comes from a module
+ View (ui/)                       operator.html is only a frame; everything in it comes from a module
    app/core.js      framework: engine state, module registry, actions, shortcuts, dialogs
    app/kit.js       patch() renderer (updates the DOM in place), HTML builders, helpers
    app/shell.js     top bar, Resolve-style page bar, status, Settings, ⌘K palette
    app/app.css      design system: tokens, controls, frame
    modules/<name>/  index.js (+ its .css): lyrics · lights · sound · pad · ai · media · screens · remote
-   audience.html · stage.html · remote.html     the outputs and the iPad / phone remote
         │ one WebSocket: commands up; library / state / live / lights messages down
         ▼
- Transport (core/server.py)     pages, sockets, who may connect (LAN rules, PIN), HTTP API
-        ▼
- Controller (core/app.py)       routes each command to the module that owns it; starts / stops modules
-   core/modules/    lyrics · media · sound · ai · lights · pad · remote (one file each, base.py = contract)
-        ▼
- Model and services (core/)
-   show.py      single source of truth: slides, layers, theme, timers, playlists, media, settings
-   songs.py     library on disk (atomic JSON writes), import
-   listener.py  audio in → music detector + lyric detector → show.ai_slide()
-   lighting.py  lighting console: looks, effects, fixture groups, movers → Art-Net / sACN at 40 fps
-   osc.py       OSC remote
-        ▼
- Engine (engine/, algorithms)
-   features.py / stream.py   CENS chroma, streaming chroma (past audio only)
-   identify.py               OTI + subsequence DTW song and key identification
-   track.py                  online DTW position tracking
-   lyrics.py                 Whisper transcription + lyric matching and tracking
+ Conductor (conductor/)           the engine
+   server.py        HTTP and WebSockets, who may connect (LAN rules, PIN), HTTP API
+   app.py           Conductor: the model + the listener + the modules, put together
+   framework/       Module, @command, @on, App, Events. Knows nothing about songs or lights
+   model/           show.py (the live show, single source of truth) · songs.py (library on disk)
+   modules/         one feature each
+     lyrics.py · media.py · pad.py
+     sound/     inputs and meters        devices.py   microphones, interfaces, audio files
+     ai/        Listen and Teach         listener.py  audio → song, slide, key, tempo → show.ai_slide()
+     lights/    lighting console         console.py   looks, effects, fixtures · dmx.py  Art-Net / sACN
+     remote/    OSC, iPad settings       osc.py
+   recognition/     the algorithms, no app code
+     music/     features.py (CENS chroma, key, tempo) · stream.py (live chroma, past audio only)
+                identify.py (song + key: OTI + subsequence DTW) · track.py (position: online DTW) · library.py
+     lyrics.py  Whisper transcription + lyric matching and tracking
 ```
 
-### Adding a module
+### Writing a feature
 
-1. **Engine** (if it needs one): `core/modules/<name>.py` with a `Module` subclass: `id`, `title`, `optional`, `commands()` returning `{command type: handler}`, and `start()` / `stop()`. Add it to `MODULES` in `core/modules/__init__.py`.
-2. **Window**: `ui/modules/<name>/index.js` exporting `{ id, title, icon, page: true, render(), actions, keys, palette, slots }` (the full contract is at the top of `ui/app/core.js`). Import it in `ui/main.js`.
-3. Give both the same `id`. Its page appears in the page bar, its switch in Settings › Modules, its shortcuts in the shortcuts list and its commands in ⌘K.
+A feature is one class. Commands are methods, their arguments come from the message by name (and are checked), and it reacts to other features through events instead of calling them:
 
-Modules never import each other. They share the engine state (`app.S`), and add to each other's screens through **slots**: the Drone pad puts its panel on the Sound page (`sound.panels`), the AI puts Teach on the Lyrics page (`lyrics.songActions`), Lights adds a tab to the Lyrics inspector (`lyrics.tabs`).
+```python
+from conductor.framework import Module, command, on
+
+class Fog(Module):
+    id, title, optional = "fog", "Fog machine", True      # optional: a switch in Settings › Modules
+
+    def state(self):                                      # added to the state every window receives
+        return {"fog": {"level": self.level}}
+
+    @command                                              # handles {"type": "fog", "level": 0.5}
+    def fog(self, level: float):
+        self.level = level
+
+    @on("section")                                        # the show moved to a new section
+    def puff_on_chorus(self, section, song_id=None):
+        if "chorus" in section.lower(): ...
+```
+
+Add it to `MODULES` in `conductor/modules/__init__.py`, then give the window a `ui/modules/fog/index.js` with the same `id` (the contract is at the top of `ui/app/core.js`) and import it in `ui/main.js`. Its page appears in the page bar, its switch in Settings › Modules, its shortcuts in the shortcuts list and its commands in ⌘K.
+
+Events today: `section` (Program moved to a section), `operator` (a person moved the slides), `level` (loudness of each audio block), `idle` (listening or recording ended), `remote` (the remote's PIN or switch changed).
 
 ## Keyboard
 
@@ -142,10 +169,10 @@ HTTP (this Mac only): `GET /api/next`, `/api/prev`, `/api/take`, `/api/black`, `
 
 ## How well it follows real recordings
 
-`scripts/eval_lyrics.py` replays a recording exactly as the live listener hears it (5 s window every 1 s, same model and tracker), against the song plus distractor songs, and scores it against true line timings:
+`lab/scripts/eval_lyrics.py` replays a recording exactly as the live listener hears it (5 s window every 1 s, same model and tracker), against the song plus distractor songs, and scores it against true line timings:
 
 ```bash
-uv run python scripts/eval_lyrics.py "song.mp3"          # builds a reference from the recording itself
+uv run python lab/scripts/eval_lyrics.py "song.mp3"          # builds a reference from the recording itself
 ```
 
 Measured on two studio recordings with a full band (no isolated vocal), base.en on the Apple GPU (0.1 s per window):
@@ -155,7 +182,7 @@ Measured on two studio recordings with a full band (no isolated vocal), base.en 
 | Holy Forever (worship, 27 slides) | 4 s after the first line | 67% of the time | median +1.5 s | 0 of 24 |
 | Paint My Love (ballad, 15 slides) | 3 s after the first line | 76% of the time | median +0.4 s | 0 of 12 |
 
-What moved the numbers: fitting the tracker's settings to these recordings with `scripts/tune_tracker.py` (64 → 67% and 72 → 76%, the wrong change gone; each song also improved when tuned only on the other), windows every 1 s instead of 2 s (+17 points on Holy Forever), the HMM tracker (wrong changes 3 → 0 on Holy Forever), and comparing the words on screen rather than slide numbers (a repeated chorus is the same slide to the audience). Feeding the model the upcoming lyrics made it worse (hallucinated lines), and the larger small.en model did not help on average. The rest of the gap is the speech model mishearing sung words over a full band; a direct vocal feed from the desk is the biggest real-world improvement.
+What moved the numbers: fitting the tracker's settings to these recordings with `lab/scripts/tune_tracker.py` (64 → 67% and 72 → 76%, the wrong change gone; each song also improved when tuned only on the other), windows every 1 s instead of 2 s (+17 points on Holy Forever), the HMM tracker (wrong changes 3 → 0 on Holy Forever), and comparing the words on screen rather than slide numbers (a repeated chorus is the same slide to the audience). Feeding the model the upcoming lyrics made it worse (hallucinated lines), and the larger small.en model did not help on average. The rest of the gap is the speech model mishearing sung words over a full band; a direct vocal feed from the desk is the biggest real-world improvement.
 
 ## Tests
 
@@ -170,14 +197,14 @@ uv run pytest -q
 Every Listen session writes `sessions/*.jsonl`: each window's words, the tracker's evidence (belief, margin, fit score, speech-model time) and every AI and operator slide change.
 
 ```bash
-uv run python scripts/train_decision.py           # label AI decisions by what the operator did next, train the go-live model
-uv run python scripts/tune_tracker.py results/eval  # fit the tracker's settings to recordings (made with eval_lyrics.py --save/--cache)
-uv run python scripts/export_dataset.py            # cut taught songs (and --rec recordings) into clips for fine-tuning Whisper
+uv run python lab/scripts/train_decision.py           # label AI decisions by what the operator did next, train the go-live model
+uv run python lab/scripts/tune_tracker.py lab/results/eval  # fit the tracker's settings to recordings (made with eval_lyrics.py --save/--cache)
+uv run python lab/scripts/export_dataset.py            # cut taught songs (and --rec recordings) into clips for fine-tuning Whisper
 ```
 
 Fine-tune the speech model on sung lyrics in Google Colab with `training/finetune_whisper_colab.ipynb` (free T4 GPU). Put the folder it gives you in `<library>/models/`, and it shows up under Speech model as **Trained: …**.
 
-Research scripts: `scripts/eval_lyrics.py` (lyric following on real recordings), `scripts/eval_m1.py` (music identification) and `scripts/simulate_live.py` (music tracking with plots).
+Research scripts: `lab/scripts/eval_lyrics.py` (lyric following on real recordings), `lab/scripts/eval_m1.py` (music identification) and `lab/scripts/simulate_live.py` (music tracking with plots).
 
 ## Production status
 

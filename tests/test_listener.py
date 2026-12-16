@@ -2,8 +2,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from core.listener import Listener, slide_at  # noqa: E402
-from core.show import Show  # noqa: E402
+from conductor.modules.ai.listener import Listener, slide_at  # noqa: E402
+from conductor.model.show import Show  # noqa: E402
 
 
 def test_slide_at_picks_latest_cue_at_or_before_time():
@@ -16,7 +16,7 @@ def test_slide_at_picks_latest_cue_at_or_before_time():
 
 
 def test_listener_initial_state_and_finish_resets_key_and_tempo(tmp_path, monkeypatch):
-    from core import songs
+    from conductor.model import songs
 
     monkeypatch.setattr(songs, "SONG_DIR", tmp_path / "songs")
     monkeypatch.setattr(songs, "REF_DIR", tmp_path / "refs")

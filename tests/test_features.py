@@ -4,8 +4,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from engine.features import HOP, SR, estimate_key, estimate_tempo, frames_to_seconds, profile  # noqa: E402
-from engine.stream import StreamingChroma  # noqa: E402
+from conductor.recognition.music.features import HOP, SR, estimate_key, estimate_tempo, frames_to_seconds, profile  # noqa: E402
+from conductor.recognition.music.stream import StreamingChroma  # noqa: E402
 
 
 def _chord(freqs, seconds=5.0, bpm=None):

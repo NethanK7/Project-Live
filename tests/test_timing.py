@@ -3,7 +3,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from engine.timing import StageTimer  # noqa: E402
+from conductor.recognition.timing import StageTimer  # noqa: E402
 
 
 def test_stage_timer_records_and_summarises():

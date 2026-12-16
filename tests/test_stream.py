@@ -4,8 +4,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from engine.features import HOP, SR  # noqa: E402
-from engine.stream import StreamingChroma, frame_time, stream_features  # noqa: E402
+from conductor.recognition.music.features import HOP, SR  # noqa: E402
+from conductor.recognition.music.stream import StreamingChroma, frame_time, stream_features  # noqa: E402
 
 
 def test_streaming_chroma_handles_silence_and_normalises_tone():

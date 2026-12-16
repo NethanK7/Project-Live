@@ -7,11 +7,11 @@ import soundfile as sf
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "scripts"))
-from core import songs as songlib  # noqa: E402
-from core.listener import Listener, LEAD_SEC  # noqa: E402
-from core.show import Show  # noqa: E402
-from engine.features import SR, HOP  # noqa: E402
+sys.path.insert(0, str(ROOT / "lab" / "scripts"))
+from conductor.model import songs as songlib  # noqa: E402
+from conductor.modules.ai.listener import Listener, LEAD_SEC  # noqa: E402
+from conductor.model.show import Show  # noqa: E402
+from conductor.recognition.music.features import SR, HOP  # noqa: E402
 from make_test_audio import SONGS, render  # noqa: E402
 
 TEXT = "\n\n".join(f"[Part {i + 1}]\nline {i + 1}" for i in range(6))
@@ -65,7 +65,7 @@ def test_teach_then_follow(tmp_path, monkeypatch):
 def test_teach_without_clicks_finds_cues_from_the_lyrics():
     """auto_cues replays the recording through the lyric follower; a stand-in speech model 'hears' each slide in turn."""
     import numpy as np
-    from core.listener import auto_cues, LYRIC_EVERY, LYRIC_WIN, CUE_BACK
+    from conductor.modules.ai.listener import auto_cues, LYRIC_EVERY, LYRIC_WIN, CUE_BACK
     slides = ["amazing grace how sweet the sound", "that saved a wretch like me",
               "i once was lost but now am found", "was blind but now i see"]
     heard = iter(["amazing grace how sweet the sound", "how sweet the sound that saved a wretch",

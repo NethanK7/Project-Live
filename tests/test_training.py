@@ -3,7 +3,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from scripts.train_decision import label_session, predict, train  # noqa: E402
+from lab.scripts.train_decision import label_session, predict, train  # noqa: E402
 
 
 def ai(t, slide, mode="auto", conf=0.9):

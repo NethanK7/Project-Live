@@ -6,9 +6,9 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from core import songs as songlib  # noqa: E402
-from core.lighting import Lights, artnet_packet, sacn_packet, section_kind  # noqa: E402
-from core.show import Show  # noqa: E402
+from conductor.model import songs as songlib  # noqa: E402
+from conductor.modules.lights.console import Lights, artnet_packet, sacn_packet, section_kind  # noqa: E402
+from conductor.model.show import Show  # noqa: E402
 
 
 def make(tmp_path, monkeypatch):
@@ -88,7 +88,7 @@ def test_flashes_are_capped_at_three_a_second(tmp_path, monkeypatch):
     for i in range(110):                       # 10 s of a hit on every audio block (~11 a second)
         L.pulse = 0.0
         L.avg = 0.01
-        monkeypatch.setattr("core.lighting.time.monotonic", lambda i=i: 100 + i / 11)
+        monkeypatch.setattr("conductor.modules.lights.console.time.monotonic", lambda i=i: 100 + i / 11)
         L.feed(0.5)
         flashes += L.pulse == 1.0
     assert 25 <= flashes <= 31                 # 3 a second, never the 11 a second the music asks for
@@ -121,7 +121,7 @@ def test_strobe_never_beats_three_a_second(tmp_path, monkeypatch):
     L.tempo = lambda: 200
     L.set_look("S")
     t = [100.0]
-    monkeypatch.setattr("core.lighting.time.monotonic", lambda: t[0])
+    monkeypatch.setattr("conductor.modules.lights.console.time.monotonic", lambda: t[0])
     on, was = 0, False
     for _ in range(1000):                        # 10 s at 100 frames a second
         t[0] += 0.01

@@ -4,8 +4,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from engine.features import SR, cens, profile  # noqa: E402
-from engine.identify import identify, oti_shifts, signed  # noqa: E402
+from conductor.recognition.music.features import SR, cens, profile  # noqa: E402
+from conductor.recognition.music.identify import identify, oti_shifts, signed  # noqa: E402
 
 
 def _chord_audio(freqs, seconds=4.0, sr=SR):
