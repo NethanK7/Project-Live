@@ -92,3 +92,74 @@ def test_flashes_are_capped_at_three_a_second(tmp_path, monkeypatch):
         L.feed(0.5)
         flashes += L.pulse == 1.0
     assert 25 <= flashes <= 31                 # 3 a second, never the 11 a second the music asks for
+
+
+def test_custom_look_effects_and_rename(tmp_path, monkeypatch):
+    L = make(tmp_path, monkeypatch)
+    L.set("map", {"kind": "chorus", "look": "Bright"})
+    L.set("look_save", {"name": "Lift", "colors": ["#ff0000", "#0000ff", "bad"], "level": 2, "fx": "chase", "speed": 1})
+    look = L._find("Lift")
+    assert look["colors"] == ["#ff0000", "#0000ff"] and look["level"] == 1.0 and look["fx"] == "chase"
+    L.set("look_save", {"was": "Bright", "name": "Big", "colors": ["#ffffff"], "level": 1})
+    assert L.cfg["map"]["chorus"] == "Big" and not L._find("Bright")          # sections follow a rename
+    L.set("reactive", 0)
+    L.set_look("Lift")
+    frames = []
+    for _ in range(80):
+        frames.append(L.tick(0.05).sum(axis=1))
+    frames = np.array(frames[40:])
+    assert frames.std(axis=0).mean() > 0.05                                   # the chase moves
+    assert frames.argmax(axis=1).tolist() != [frames[0].argmax()] * len(frames)
+    L.set("look_delete", "Lift")
+    assert L.look != "Lift" and not L._find("Lift")
+
+
+def test_strobe_never_beats_three_a_second(tmp_path, monkeypatch):
+    L = make(tmp_path, monkeypatch)
+    L.set("reactive", 0)
+    L.set("look_save", {"name": "S", "colors": ["#ffffff"], "level": 1, "fx": "strobe", "speed": 4})
+    L.tempo = lambda: 200
+    L.set_look("S")
+    t = [100.0]
+    monkeypatch.setattr("core.lighting.time.monotonic", lambda: t[0])
+    on, was = 0, False
+    for _ in range(1000):                        # 10 s at 100 frames a second
+        t[0] += 0.01
+        lit = L.tick(0.01).max() > 0.5
+        on += lit and not was
+        was = lit
+    assert on <= 31
+
+
+def test_groups_universes_movers_blackout_and_song_map(tmp_path, monkeypatch):
+    L = make(tmp_path, monkeypatch)
+    L.set("groups", [{"name": "Wash", "type": "rgbw", "count": 2, "start": 1},
+                     {"name": "Movers", "type": "mover", "count": 2, "start": 1, "universe": 1},
+                     {"name": "Bad", "type": "laser", "count": 999, "start": 9999}])
+    assert L.n == 2 + 2 + 128 and L.cfg["groups"][2]["type"] == "rgb" and L.cfg["groups"][2]["start"] == 512 - 128 * 3 + 1
+    assert L.universes() == [0, 1]
+    L.set("reactive", 0)
+    L.set("look_save", {"name": "W", "colors": ["#ffffff"], "level": 1, "pos": [1, 0]})
+    L.set_look("W")
+    for _ in range(100):
+        L.tick(0.05)
+    u0, u1 = L.dmx(0), L.dmx(1)
+    assert u0[3] == 255 and u0[0] == 0                                         # white goes to the W channel
+    assert u1[0] > 240 and u1[1] < 15 and u1[2] == 255 and u1[3] == 255        # pan right, tilt up, lamp on
+    L.set("blackout", True)
+    assert L.tick(0.05).max() == 0 and not any(L.dmx(0))
+    L.set("blackout", False)
+    L.set("song_map", {"song": "s1", "kind": "chorus", "look": "Red"})
+    L.on_section("Chorus", "s1")
+    assert L.look == "Red"
+    L.on_section("Chorus", "s2")
+    assert L.look == L.cfg["map"]["chorus"]
+    L.set("song_map", {"song": "s1", "kind": "chorus", "look": None})
+    assert L.cfg["song_map"] == {}
+
+
+def test_old_settings_file_is_upgraded(tmp_path, monkeypatch):
+    import json
+    (tmp_path / "lighting.json").write_text(json.dumps({"rig": {"count": 3, "start": 5, "type": "drgb"}, "master": 0.5}))
+    L = make(tmp_path, monkeypatch)
+    assert L.cfg["groups"][0]["count"] == 3 and L.cfg["groups"][0]["start"] == 5 and L.n == 3 and L.cfg["master"] == 0.5
