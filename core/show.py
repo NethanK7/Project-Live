@@ -247,7 +247,7 @@ class Show:
         if by != "auto" and self.on_operator:
             self.on_operator(song_id, slide)  # the AI takes the operator's position as the truth
         if self.on_section:
-            self.on_section(section)      # lighting follows the section
+            self.on_section(section, song_id)      # lighting follows the section
         self.changed()
 
     def set_preview(self, song_id, slide, by="operator"):
