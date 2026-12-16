@@ -421,16 +421,17 @@ class Lights:
                 self.show.changed()
 
     def start(self):
-        threading.Thread(target=self._run, daemon=True).start()
+        self._stop = threading.Event()              # a fresh one, so the console can be started again
+        threading.Thread(target=self._run, args=(self._stop,), daemon=True).start()
 
     def stop(self):
         self._stop.set()
         if self._dirty:
             self._save()
 
-    def _run(self):
+    def _run(self, stop):
         last, n = time.monotonic(), 0
-        while not self._stop.wait(1.0 / FPS):
+        while not stop.wait(1.0 / FPS):
             now = time.monotonic()
             self.tick(now - last)
             last = now

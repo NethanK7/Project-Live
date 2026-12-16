@@ -111,7 +111,7 @@ class Listener:
     def __init__(self, show):
         self.show = show
         self.mode = "idle"
-        self.thread = self.source = self.q = None
+        self.thread = self.source = self.q = self.ltrack = None   # ltrack: a slide click before any listening must not crash
         self.pool = ThreadPoolExecutor(max_workers=1)
         self.lpool = ThreadPoolExecutor(max_workers=1)    # speech model, never blocks the music side
         self._halt = threading.Event()

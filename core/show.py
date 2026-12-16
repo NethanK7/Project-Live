@@ -71,6 +71,7 @@ class Show:
         self.ai = {**AI_DEFAULT, **s.get("ai", {})}
         self.osc = {**OSC_DEFAULT, **s.get("osc", {})}
         self.remote = {"enabled": False, "pin": new_pin(), **s.get("remote", {})}   # iPad / phone remote
+        self.modules = {k: bool(v) for k, v in s.get("modules", {}).items()}       # optional features turned on/off
         self.files = [f for f in s.get("files", []) if Path(f).exists()]
         self.timers = s.get("timers") or [{"id": "t1", "name": "Countdown", "duration": 300,
                                            "running": False, "ends_at": None, "left": 300}]
@@ -82,7 +83,7 @@ class Show:
     def _save_settings(self):
         songlib.write_json(settings_path(), {
             "theme": self.theme, "message": self.message["text"], "stage_message": self.stage_message["text"],
-            "stage": self.stage, "ai": self.ai, "osc": self.osc, "remote": self.remote, "files": self.files, "timers": self.timers})
+            "stage": self.stage, "ai": self.ai, "osc": self.osc, "remote": self.remote, "modules": self.modules, "files": self.files, "timers": self.timers})
 
     def _save_playlists(self):
         songlib.save_playlists(self.playlists)
@@ -445,6 +446,11 @@ class Show:
                 self.osc["port"] = min(65535, max(1024, int(port)))
             self._save_settings()
         self.changed()
+
+    def set_module(self, mid, on):
+        with self.lock:
+            self.modules[mid] = bool(on)
+            self._save_settings()
 
     def set_remote(self, enabled=None, renew_pin=False):
         with self.lock:

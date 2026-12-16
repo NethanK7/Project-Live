@@ -66,24 +66,29 @@ It covers the web operator window as it was before the pages were added: library
 
 ## Architecture
 
+Model, view and controller, with every feature as a **module** on both sides. Optional modules (AI, Lights, Drone pad) can be turned off in Settings › Modules: the engine stops them and refuses their commands, and their pages, buttons and shortcuts disappear.
+
 ```
- Tauri shell (desktop/, Rust)        starts the engine, opens windows, native file dialogs, displays
-        │ loads http://127.0.0.1:8765
-        ▼
- UI (ui/, HTML/CSS/JS)               operator.html · audience.html · stage.html
-   op/main.js     entry point: connects the WebSocket (load order is listed at the top)
-   op/core.js     helpers, state, message handling      op/views.js     toolbar, sidebar, slides, monitors
-   op/inspector.js  right-hand tabs                      op/pages.js     Media · Lights · AI · Screens pages
-   op/lights.js   look editor, DMX patch                 op/panels.js    dock, song editor, screens, settings
-   op/events.js   clicks and keyboard                    op/pad.js · op/palette.js  drone pad · ⌘K
+ View (ui/)                     operator.html is only a frame; everything in it comes from a module
+   app/core.js      framework: engine state, module registry, actions, shortcuts, dialogs
+   app/kit.js       patch() renderer (updates the DOM in place), HTML builders, helpers
+   app/shell.js     top bar, Resolve-style page bar, status, Settings, ⌘K palette
+   app/app.css      design system: tokens, controls, frame
+   modules/<name>/  index.js (+ its .css): lyrics · lights · sound · pad · ai · media · screens · remote
+   audience.html · stage.html · remote.html     the outputs and the iPad / phone remote
         │ one WebSocket: commands up; library / state / live / lights messages down
         ▼
- Core (core/, Python, FastAPI)
-   show.py      single source of truth: slides, layers, theme, timers, playlists, media
-   listener.py  audio in → music detector + lyric detector → show.ai_slide()
-   lighting.py  lighting console: looks with effects, fixture groups, movers, per-song looks → Art-Net / sACN at 40 fps
-   osc.py       OSC remote · server.py WebSocket, HTTP API, media streaming
+ Transport (core/server.py)     pages, sockets, who may connect (LAN rules, PIN), HTTP API
+        ▼
+ Controller (core/app.py)       routes each command to the module that owns it; starts / stops modules
+   core/modules/    lyrics · media · sound · ai · lights · pad · remote (one file each, base.py = contract)
+        ▼
+ Model and services (core/)
+   show.py      single source of truth: slides, layers, theme, timers, playlists, media, settings
    songs.py     library on disk (atomic JSON writes), import
+   listener.py  audio in → music detector + lyric detector → show.ai_slide()
+   lighting.py  lighting console: looks, effects, fixture groups, movers → Art-Net / sACN at 40 fps
+   osc.py       OSC remote
         ▼
  Engine (engine/, algorithms)
    features.py / stream.py   CENS chroma, streaming chroma (past audio only)
@@ -91,6 +96,14 @@ It covers the web operator window as it was before the pages were added: library
    track.py                  online DTW position tracking
    lyrics.py                 Whisper transcription + lyric matching and tracking
 ```
+
+### Adding a module
+
+1. **Engine** (if it needs one): `core/modules/<name>.py` with a `Module` subclass: `id`, `title`, `optional`, `commands()` returning `{command type: handler}`, and `start()` / `stop()`. Add it to `MODULES` in `core/modules/__init__.py`.
+2. **Window**: `ui/modules/<name>/index.js` exporting `{ id, title, icon, page: true, render(), actions, keys, palette, slots }` (the full contract is at the top of `ui/app/core.js`). Import it in `ui/main.js`.
+3. Give both the same `id`. Its page appears in the page bar, its switch in Settings › Modules, its shortcuts in the shortcuts list and its commands in ⌘K.
+
+Modules never import each other. They share the engine state (`app.S`), and add to each other's screens through **slots**: the Drone pad puts its panel on the Sound page (`sound.panels`), the AI puts Teach on the Lyrics page (`lyrics.songActions`), Lights adds a tab to the Lyrics inspector (`lyrics.tabs`).
 
 ## Keyboard
 
@@ -103,7 +116,7 @@ It covers the web operator window as it was before the pages were added: library
 | B · L · M · P · ⇧P | Fade to black · logo · stop media · drone pad · Auto Pad |
 | ⌘L · ⌘N · ⌘F · ⌘, | Listen · new song · search · settings |
 | ⌘K · ⌘1–5 · ⌘\ | Command palette · Inspector tabs · sidebar |
-| ⇧1–5 | Pages: Media · Show · Lights · AI · Screens |
+| ⇧1–6 | Pages: Lyrics · Lights · Sound · AI · Media · Screens |
 
 ## Remote control
 
@@ -150,7 +163,7 @@ What moved the numbers: fitting the tracker's settings to these recordings with 
 uv run pytest -q
 ```
 
-55 tests cover: tracking accuracy on synthetic performances, teach-then-follow end to end, show state (layers, Take, Assist and Auto, arrangements, playlists, timers, media, import), OSC parsing and UDP, Art-Net and sACN packet layout and sending, lighting fades and music reaction, the lyric tracker (forward flow, echoes, real repeats, song switching), real speech through Whisper, lyric-driven Auto mode end to end, crash restore, input channels, a dropped audio interface reconnecting, the Auto confidence gate, operator clicks moving the AI, the lighting flash cap (3 a second), custom looks and effects, fixture groups, movers, per-song looks and old-settings upgrade, and session-log labelling and training. The speech tests use the macOS `say` voice and download the Whisper model on the first run.
+61 tests cover: module routing and turning modules off, tracking accuracy on synthetic performances, teach-then-follow end to end, show state (layers, Take, Assist and Auto, arrangements, playlists, timers, media, import), OSC parsing and UDP, Art-Net and sACN packet layout and sending, lighting fades and music reaction, the lyric tracker (forward flow, echoes, real repeats, song switching), real speech through Whisper, lyric-driven Auto mode end to end, crash restore, input channels, a dropped audio interface reconnecting, the Auto confidence gate, operator clicks moving the AI, the lighting flash cap (3 a second), custom looks and effects, fixture groups, movers, per-song looks and old-settings upgrade, and session-log labelling and training. The speech tests use the macOS `say` voice and download the Whisper model on the first run.
 
 ## Training the AI on your own services
 

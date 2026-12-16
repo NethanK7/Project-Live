@@ -12,7 +12,7 @@ def test_only_this_mac_reaches_the_operator_and_the_remote_needs_turning_on():
     assert not remote_allowed("192.168.1.20", "/remote", False)        # remote off
     assert remote_allowed("192.168.1.20", "/remote", True)
     assert remote_allowed("192.168.1.20", "/rws", True)
-    for path in ("/", "/ws", "/api/next", "/media/x", "/ui/op/core.js", "/audience"):
+    for path in ("/", "/ws", "/api/next", "/media/x", "/ui/app/core.js", "/audience"):
         assert not remote_allowed("192.168.1.20", path, True), path
 
 

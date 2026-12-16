@@ -1,0 +1,24 @@
+/* Media page */
+.media-page { max-width: 1280px; margin: 0 auto; }
+.media-hero { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr); gap: 24px; padding: 18px; border-radius: var(--r-lg); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.media-hero .info { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.media-hero .label { display: flex; align-items: center; gap: 7px; font: 500 10.5px var(--mono); text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); }
+.media-hero h2 { font-size: 22px; font-weight: 600; letter-spacing: -.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.media-hero .stats { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 22px; margin: 12px 0 6px; }
+.media-hero .stats dt { font: 500 10px var(--mono); text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); }
+.media-hero .stats dd { margin: 2px 0 0; font-size: 20px; font-weight: 600; }
+.media-hero .stats dd.ell { font-size: 14px; padding-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: capitalize; }
+.media-hero .row-acts { margin-top: auto; }
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--pgm); box-shadow: 0 0 8px var(--pgm); animation: pulse 1.4s ease-in-out infinite; }
+
+.media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+.media-card { position: relative; border-radius: var(--r); overflow: hidden; background: var(--surface); box-shadow: 0 0 0 1px var(--line); transition: transform .15s var(--ease), box-shadow .15s; }
+.media-card:hover { transform: translateY(-2px); box-shadow: 0 0 0 1px var(--line-3), 0 14px 30px rgba(0, 0, 0, .5); }
+.media-card.on { box-shadow: 0 0 0 2px var(--pgm), 0 10px 30px rgba(255, 69, 58, .2); }
+.media-card .thumb { border-radius: 0; box-shadow: none; }
+.media-card .play { position: absolute; top: 0; left: 0; right: 0; aspect-ratio: 16 / 9; display: flex; align-items: center; justify-content: center; gap: 6px;
+  font-weight: 600; color: #fff; background: rgba(0, 0, 0, .45); opacity: 0; transition: opacity .15s; pointer-events: none; }
+.media-card:hover .play { opacity: 1; }
+.media-card .air { left: auto; right: 8px; pointer-events: none; }
+.media-card footer { display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 10px; font-size: 12px; }
+.media-card footer .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

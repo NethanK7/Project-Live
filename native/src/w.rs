@@ -1,4 +1,4 @@
-//! Look and small widgets, matching ui/operator.css: near-black canvas, hairline borders,
+//! Look and small widgets, matching ui/app/app.css: near-black canvas, hairline borders,
 //! monospace labels, Apple controls (segmented control, switch).
 
 use eframe::egui::{self, Align, Align2, Color32, CornerRadius, FontFamily, FontId, Layout, RichText, Sense, Stroke, StrokeKind, Vec2};
