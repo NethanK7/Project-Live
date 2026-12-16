@@ -900,7 +900,7 @@ impl App {
         })
     }
 
-    /// Things the web UI does whenever new state arrives (onState in operator.js).
+    /// Things the web UI does whenever new state arrives (onState in ui/op/core.js).
     fn after_state(&mut self) {
         // Program moved to another song: open it
         let live = s(&self.st["live"], "song").to_string();
