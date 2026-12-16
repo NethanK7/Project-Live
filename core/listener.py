@@ -478,10 +478,11 @@ class Listener:
             t.place(song_id, slide)
 
     # ---- lyrics ---------------------------------------------------------
-    def _transcribe(self, y):
+    def _transcribe(self, y, prompt=None):
         from scipy.signal import resample_poly
         t0 = time.monotonic()
-        text = get_transcriber(self.model).text(resample_poly(y, 320, 441))   # 22.05 kHz -> 16 kHz
+        # prompt = the lines about to be sung: Whisper hears muddy singing as those words
+        text = get_transcriber(self.model).text(resample_poly(y, 320, 441), prompt)   # 22.05 kHz -> 16 kHz
         self.asr_sec = time.monotonic() - t0
         return text
 
@@ -493,7 +494,8 @@ class Listener:
         if (self.lstate == "ready" and self.lfut is None and self.n >= self.lnext
                 and len(self.lring) >= 2 * FPS and sum(self.lloud) > 0.3 * len(self.lloud)):
             self.lnext = self.n + int(LYRIC_EVERY * FPS)
-            self.lfut = self.lpool.submit(self._transcribe, np.concatenate(self.lring))
+            self.lfut = self.lpool.submit(self._transcribe, np.concatenate(self.lring),
+                                          self.ltrack.prompt() if self.ltrack else None)
 
     def _on_lyrics(self):
         fut, self.lfut = self.lfut, None
