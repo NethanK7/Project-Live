@@ -275,7 +275,7 @@ impl App {
             });
         });
         // virtual rig
-        let count = g["rig"]["count"].as_u64().unwrap_or(8) as usize;
+        let count = g["fixtures"].as_u64().or(g["rig"]["count"].as_u64()).unwrap_or(8) as usize;
         egui::Frame::new().fill(BLACK).stroke(Stroke::new(1.0, SEP)).corner_radius(10.0).inner_margin(14).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
@@ -295,6 +295,18 @@ impl App {
                 }
             });
         });
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let bo = g["blackout"].as_bool().unwrap_or(false);
+            let w = (ui.available_width() - 8.0) / 2.0;
+            if ui.add(egui::Button::new(RichText::new(if bo { "Blackout on" } else { "Blackout" }).color(if bo { Color32::WHITE } else { LABEL }))
+                .fill(if bo { RED } else { FILL }).min_size(Vec2::new(w, 26.0))).on_hover_text("All lights off now").clicked() {
+                self.send(json!({"type": "light_set", "key": "blackout", "value": !bo}));
+            }
+            if ui.add(egui::Button::new("Flash").fill(FILL).min_size(Vec2::new(w, 26.0))).on_hover_text("Hit the lights (max 3 a second)").clicked() {
+                self.send(json!({"type": "light_set", "key": "flash", "value": true}));
+            }
+        });
         box_title(ui, "Looks", None);
         let looks = g["looks"].as_array().cloned().unwrap_or_default();
         let lw = (ui.available_width() - 14.0) / 3.0;
@@ -305,7 +317,7 @@ impl App {
                     let name = s(l, "name");
                     let (r, resp) = ui.allocate_exact_size(Vec2::new(lw, 46.0), Sense::click());
                     let cols: Vec<Color32> = l["colors"].as_array().into_iter().flatten().filter_map(Value::as_str).map(hex).collect();
-                    let (a, b) = if name == "Blackout" { (BLACK, BLACK) } else { (cols[0], *cols.last().unwrap_or(&cols[0])) };
+                    let (a, b) = if l["level"].as_f64() == Some(0.0) { (BLACK, BLACK) } else { (cols[0], *cols.last().unwrap_or(&cols[0])) };
                     let mut mesh = egui::Mesh::default();
                     for (pt, c) in [(r.left_top(), a), (r.right_top(), a.lerp_to_gamma(b, 0.5)), (r.right_bottom(), b), (r.left_bottom(), a.lerp_to_gamma(b, 0.5))] {
                         mesh.colored_vertex(pt, c);
