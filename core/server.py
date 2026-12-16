@@ -49,7 +49,7 @@ class Hub:
 hub = Hub()
 show = Show(hub.publish)
 listener = Listener(show)
-lights = Lights(show, hub.publish)
+lights = Lights(show, hub.publish, tempo=lambda: listener.tempo)
 show.providers["lighting"] = lights.state
 show.providers["version"] = lambda: VERSION
 show.providers["library_path"] = lambda: str(songlib.base())
