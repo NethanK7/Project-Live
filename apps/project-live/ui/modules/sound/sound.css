@@ -1,0 +1,25 @@
+/* Sound page */
+.inputs { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.input { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--r); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); transition: box-shadow .15s, background .15s; }
+.input:hover { box-shadow: inset 0 0 0 1px var(--line-3); }
+.input.sel { box-shadow: inset 0 0 0 1px var(--text); }
+.input.busy { box-shadow: inset 0 0 0 1.5px var(--pgm); }
+.input.clip { box-shadow: inset 0 0 0 1.5px var(--pgm), 0 0 20px rgba(255, 69, 58, .3); }
+.input header { display: flex; align-items: center; gap: 6px; font: 500 10px var(--mono); text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); }
+.input header b { margin-left: auto; font-weight: 600; color: var(--accent); }
+.input.busy header b { color: var(--pgm); }
+.input h3 { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 18px; }
+.input .rm { position: absolute; top: 8px; right: 8px; opacity: 0; transition: opacity .15s; }
+.input:hover .rm { opacity: 1; }
+.input .field.sm { height: 24px; font-size: 11.5px; }
+.input.add { align-items: center; justify-content: center; gap: 4px; border: 0; color: var(--text-2); background: transparent; box-shadow: inset 0 0 0 1px var(--line-2); min-height: 96px; }
+.input.add:hover { background: var(--surface); color: var(--text); }
+.input.add small { color: var(--text-3); font-size: 11px; }
+
+.big-level { display: flex; gap: 16px; align-items: stretch; padding: 14px; }
+.vu { position: relative; width: 14px; height: 160px; border-radius: 4px; overflow: hidden; background: linear-gradient(0deg, var(--pvw) 0 68%, var(--yellow) 68% 86%, var(--pgm) 86%); flex: none; }
+.vu i { position: absolute; left: 0; right: 0; top: 0; height: 100%; background: #1a1a1a; transition: height .08s linear; }
+.big-level > div:last-child { display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; min-width: 0; }
+.big-level b { font: 600 26px var(--mono); letter-spacing: -.03em; }
+.big-level span { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.big-level small { color: var(--text-3); }

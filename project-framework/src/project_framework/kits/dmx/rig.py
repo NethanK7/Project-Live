@@ -1,0 +1,94 @@
+"""The patch: which fixtures exist, where they listen (universe + start address), where they hang.
+
+A fixture's attributes are kept as numbers 0..1 ("dim", "r", "pan" ...). encode() turns them into
+the DMX bytes its profile expects: 16-bit channels for fine pan/tilt, white taken out of the colour
+for RGBW fixtures, and a virtual dimmer for fixtures that have colour but no dimmer channel.
+"""
+from .profiles import POSITION, footprint
+
+UNIVERSES = 64                       # universes 1..64 (each 512 channels)
+
+
+def _num(v, lo, hi, default, cast=float):
+    try:
+        return cast(min(hi, max(lo, cast(v))))
+    except (TypeError, ValueError):
+        return default
+
+
+def clean_fixture(f, profiles, fid):
+    p = profiles.get(f.get("profile")) or profiles["rgb"]
+    size = footprint(p)
+    return {
+        "id": fid,
+        "name": str(f.get("name") or f"{p['name'].split(' (')[0]} {fid}").strip()[:32],
+        "profile": p["id"],
+        "universe": _num(f.get("universe"), 1, UNIVERSES, 1, int),
+        "address": _num(f.get("address"), 1, 513 - size, 1, int),
+        "x": _num(f.get("x"), 0, 1, 0.5), "y": _num(f.get("y"), 0, 1, 0.5),
+        "invert_pan": bool(f.get("invert_pan")), "invert_tilt": bool(f.get("invert_tilt")),
+    }
+
+
+def next_address(fixtures, profiles, universe, size):
+    """The first address in `universe` with `size` free channels in a row (None if it is full)."""
+    used = bytearray(513)
+    for f in fixtures:
+        if f["universe"] == universe:
+            n = footprint(profiles[f["profile"]])
+            used[f["address"]:f["address"] + n] = b"\1" * n
+    run = 0
+    for a in range(1, 513):
+        run = 0 if used[a] else run + 1
+        if run == size:
+            return a - size + 1
+    return None
+
+
+def clashes(fixtures, profiles):
+    """Ids of fixtures whose channels overlap another fixture's."""
+    owner, bad = {}, set()
+    for f in fixtures:
+        for a in range(f["address"], f["address"] + footprint(profiles[f["profile"]])):
+            key = (f["universe"], a)
+            if key in owner:
+                bad.update((owner[key], f["id"]))
+            owner[key] = f["id"]
+    return sorted(bad)
+
+
+def defaults(profile):
+    """Where a fixture rests: dark, white, centred, every other channel at its own default."""
+    v = {"dim": 0.0, "r": 1.0, "g": 1.0, "b": 1.0, "w": 0.0, "a": 0.0, "uv": 0.0, "pan": 0.5, "tilt": 0.5}
+    for c in profile["channels"]:
+        if c["attr"] not in v and not c["fine"]:
+            v.setdefault(c["attr"], c["default"] / 255)
+    return v
+
+
+def encode(fixture, profile, v):
+    """Attribute values (0..1) -> the fixture's DMX bytes."""
+    chans = profile["channels"]
+    has = {c["attr"] for c in chans}
+    dim = v.get("dim", 0.0)
+    r, g, b = v.get("r", 1.0), v.get("g", 1.0), v.get("b", 1.0)
+    w, a, uv = v.get("w", 0.0), v.get("a", 0.0), v.get("uv", 0.0)
+    if "w" in has:                                # an RGBW fixture shows white best with its white LED
+        m = min(r, g, b)
+        r, g, b, w = r - m, g - m, b - m, min(1.0, w + m)
+    if "dim" not in has:                          # no dimmer channel: dim the colour itself
+        r, g, b, w, a, uv = (x * dim for x in (r, g, b, w, a, uv))
+    vals = {"dim": dim, "r": r, "g": g, "b": b, "w": w, "a": a, "uv": uv}
+    for k in POSITION:
+        x = v.get(k, 0.5)
+        vals[k] = 1 - x if fixture.get(f"invert_{k}") else x
+    out = bytearray()
+    for c in chans:
+        attr = c["attr"]
+        x = vals.get(attr, v.get(attr))
+        if x is None:
+            out.append(c["default"])
+            continue
+        x16 = int(round(max(0.0, min(1.0, x)) * 65535))
+        out.append(x16 & 0xFF if c["fine"] else x16 >> 8)
+    return bytes(out)

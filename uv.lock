@@ -2,6 +2,12 @@ version = 1
 revision = 3
 requires-python = ">=3.12"
 
+[manifest]
+members = [
+    "project-framework",
+    "project-live",
+]
+
 [[package]]
 name = "annotated-doc"
 version = "0.0.6"
@@ -1377,15 +1383,42 @@ wheels = [
 ]
 
 [[package]]
+name = "project-framework"
+version = "0.1.0"
+source = { editable = "project-framework" }
+dependencies = [
+    { name = "fastapi" },
+    { name = "uvicorn", extra = ["standard"] },
+]
+
+[package.optional-dependencies]
+audio = [
+    { name = "librosa" },
+    { name = "numpy" },
+    { name = "scipy" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fastapi", specifier = ">=0.110" },
+    { name = "librosa", marker = "extra == 'audio'", specifier = ">=0.10" },
+    { name = "numpy", marker = "extra == 'audio'", specifier = ">=2" },
+    { name = "scipy", marker = "extra == 'audio'", specifier = ">=1.12" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
+]
+provides-extras = ["audio"]
+
+[[package]]
 name = "project-live"
 version = "0.1.0"
-source = { virtual = "." }
+source = { virtual = "apps/project-live" }
 dependencies = [
     { name = "fastapi" },
     { name = "faster-whisper" },
     { name = "librosa" },
     { name = "matplotlib" },
     { name = "numpy" },
+    { name = "project-framework", extra = ["audio"] },
     { name = "pytest" },
     { name = "rapidfuzz" },
     { name = "scipy" },
@@ -1401,6 +1434,7 @@ requires-dist = [
     { name = "librosa", specifier = ">=1.0.0" },
     { name = "matplotlib", specifier = ">=3.11.2" },
     { name = "numpy", specifier = ">=2.5.4" },
+    { name = "project-framework", extras = ["audio"], editable = "project-framework" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "rapidfuzz" },
     { name = "scipy", specifier = ">=1.18.1" },
