@@ -137,3 +137,52 @@ def test_player_follow_eases_small_drift():
     assert 10.0 < p.position(0.0) < 10.1
     p.follow("s", 20.0, now=0.0)                               # a jump: snap
     assert p.position(0.0) == 20.0
+
+
+def test_score_lands_on_every_beat_and_punches_on_kicks():
+    from conductor.modules.lights.timeline import _event, write_score
+    beats = [i * 0.5 for i in range(64)]                      # 120 bpm, 32 s
+    kicks = [b for b in beats if b >= 16]                     # kicks only in the drop
+    analysis = {"beats": beats, "energy": [0.5] * 200,
+                "sections": [{"start": 0, "end": 16, "kind": "verse", "energy": 0.4},
+                             {"start": 16, "end": 32, "kind": "drop", "energy": 1.0}],
+                "stems": {"kick": {"hits": kicks}, "guitar": {"hits": [17.0, 19.0]}}}
+    vibe = parse_vibe("party")
+    lanes = write_score(analysis, [{"role": "wash", "clips": []}, {"role": "movers", "clips": []}], vibe)
+    score = lanes[0]["score"]
+    assert [e[0] for e in score] == beats                     # one event on every beat, on the beat's own time
+    verse, drop = score[4], score[40]
+    assert drop[2] > verse[2] * 2                             # a kick in the drop punches far harder
+    assert score[0][1] == score[1][1] != score[2][1]          # the verse steps colour every 2 beats
+    assert drop[1] != score[41][1]                            # the drop every beat
+    assert _event(score, 16.2) == score[32] and _event(score, -1) is None
+    assert lanes[1]["moves"] and lanes[1]["moves"][0][0] == 16.0      # moving heads change on the drop's bars and guitar
+
+
+def test_the_eq_spreads_the_sound_across_the_stage_low_to_high():
+    from conductor.modules.lights.react import React, clean_eq
+    from project_framework.kits.audio.live import LiveStems
+    det, t = LiveStems(), np.arange(SR) / SR
+    det.feed((0.5 * np.sin(2 * np.pi * 60 * t)).astype(np.float32))      # one second of bass alone
+    assert det.eq[0] > 0.5 and det.eq[0] > 3 * det.eq[7]
+    r = React()
+    r.eq = [1.0] + [0.0] * 7
+    vals = {i: {"dim": 0.5} for i in range(4)}
+    r.apply_eq(clean_eq({"on": True, "amount": 1.0}, set()), 1.0, vals, [0, 1, 2, 3])
+    assert vals[0]["dim"] > 0.5 and vals[3]["dim"] == 0.0            # bass lights the left, the right goes dark
+
+
+def test_session_launches_wait_for_the_next_bar(tmp_path, monkeypatch):
+    L = make(tmp_path, monkeypatch)
+    L.patch_add("wash16", count=2, universe=1)
+    g, look = L.cfg["groups"][0]["id"], L.cfg["cuelists"][0]["cues"][0]
+    L.clock.beats = 1.5
+    L.launch(g, look["id"])
+    assert L.queued[0][0] == 4 and not L.session          # waits for the bar
+    L.clock.beats = 4.01
+    L._compose(0.02, 0.0)
+    assert L.session == {g: look["id"]} and not L.queued
+    L.launch(None, None)                                  # back to the arrangement, on the next bar
+    L.clock.beats = 8.0
+    L._compose(0.02, 0.0)
+    assert L.session == {}

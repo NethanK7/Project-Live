@@ -128,6 +128,7 @@ document.addEventListener('keydown', e => {
   const name = keyName(e);
   const typing = e.target.closest('input, textarea, select, [contenteditable]');
   if (typing && !name.startsWith('mod+')) return;
+  if (name === 'Tab' && e.target !== document.body) return;          // Tab on a control still moves focus
   for (const m of app.active()) {
     const k = m.keys?.[name];
     if (k) { e.preventDefault(); k[1](e); return; }

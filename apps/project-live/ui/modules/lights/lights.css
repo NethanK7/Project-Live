@@ -230,29 +230,18 @@ table.patch select.field { min-width: 180px; }
 .stage-bar .btn b { font: 600 12px var(--mono); }
 .stage-bar .beat { margin-right: 2px; }
 
-/* the stage: haze, a truss, a floor in perspective, a beam per fixture */
-.bstage { position: absolute; inset: 0; overflow: hidden; background: radial-gradient(120% 90% at 50% 110%, #0d0d12, #020203 70%); }
-.bstage .haze { position: absolute; inset: 0; background: radial-gradient(60% 40% at 50% 30%, rgba(255, 255, 255, .035), transparent 70%); pointer-events: none; }
-.bstage .floor { position: absolute; left: -20%; right: -20%; bottom: -10%; height: 55%; transform: perspective(500px) rotateX(62deg); transform-origin: bottom;
-  background: linear-gradient(rgba(255, 255, 255, .05) 1px, transparent 1px) 0 0 / 60px 60px, linear-gradient(90deg, rgba(255, 255, 255, .05) 1px, transparent 1px) 0 0 / 60px 60px, #050506; }
-.bstage .truss { position: absolute; top: 9%; left: 2%; right: 2%; height: 8px; border-radius: 2px; background: repeating-linear-gradient(60deg, #34343a 0 2px, transparent 2px 8px), #18181c; box-shadow: 0 0 0 1px #2a2a2f; }
+/* the stage: one canvas draws the light (stage.js); the lamps on top are buttons */
+.bstage { position: absolute; inset: 0; overflow: hidden; background: #040405; }
+.bstage .bcanvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.bstage .truss { position: absolute; top: calc(10% - 9px); left: 2%; right: 2%; height: 7px; border-radius: 2px;
+  background: repeating-linear-gradient(60deg, #3a3a40 0 1.5px, transparent 1.5px 7px), #141417; box-shadow: 0 0 0 1px #2a2a2f, 0 6px 14px rgba(0, 0, 0, .6); }
 .bstage .hint { position: absolute; inset: 0; display: grid; place-content: center; }
 .bf { position: absolute; width: 0; height: 0; padding: 0; border: 0; background: none; transform: scale(var(--d)); transform-origin: top center; z-index: 2; }
-.bf .lamp { position: absolute; left: -9px; top: 0; width: 18px; height: 20px; border-radius: 4px 4px 9px 9px; background: #232328; cursor: pointer;
-  box-shadow: 0 0 0 1px #3c3c44, 0 8px 18px -2px var(--c, transparent), inset 0 -6px 8px -4px var(--c, transparent); }
-.bf .cone { position: absolute; left: 0; top: 18px; width: 220px; height: 70vh; max-height: 420px; transform: translateX(-50%) rotate(var(--pan, 0deg)); transform-origin: top center;
-  clip-path: polygon(46% 0, 54% 0, 100% 100%, 0 100%); background: linear-gradient(var(--c, #000), transparent 85%); opacity: calc(var(--o, 0) * .55);
-  mix-blend-mode: screen; filter: blur(6px); pointer-events: none; transition: opacity .08s linear; opacity: calc(var(--o, 0) * .8); }
-.bf .pool { position: absolute; left: 0; top: min(62vh, 380px); width: 240px; height: 60px; transform: translateX(calc(-50% + var(--pan, 0deg) * 0)); border-radius: 50%;
-  background: radial-gradient(closest-side, var(--c, #000), transparent); opacity: calc(var(--o, 0) * .7); mix-blend-mode: screen; pointer-events: none; }
-.bf.mover .cone { width: 90px; clip-path: polygon(47% 0, 53% 0, 100% 100%, 0 100%); height: calc(420px * var(--tilt, 1)); filter: blur(3px); opacity: calc(var(--o, 0) * .9); }
-.bf.mover .pool { display: none; }
-.bf.mover .lamp { border-radius: 9px; }
-.bf.strobe .cone { display: none; }
-.bf.strobe .lamp { width: 30px; left: -15px; height: 12px; border-radius: 3px; background: #2a2a30; }
-.bf.strobe .pool { top: 0; left: 0; width: 160px; height: 160px; transform: translate(-50%, -40%); background: radial-gradient(closest-side, rgba(255, 255, 255, .95), transparent); opacity: var(--o, 0); }
-.bf.dimmer .cone, .bf.fx .cone { width: 160px; }
-.bf.sel .lamp { box-shadow: 0 0 0 2px var(--text), 0 0 0 4px rgba(255, 255, 255, .2), 0 8px 18px -2px var(--c, transparent); }
+.bf .lamp { position: absolute; left: -8px; top: -6px; width: 16px; height: 16px; border-radius: 3px 3px 8px 8px; cursor: pointer;
+  background: linear-gradient(#2c2c32, #151518); box-shadow: 0 0 0 1px #3c3c44; opacity: calc(1 - var(--o, 0) * .6); }
+.bf.mover .lamp { border-radius: 8px; }
+.bf.strobe .lamp { width: 28px; left: -14px; height: 10px; border-radius: 2px; }
+.bf:focus-visible .lamp, .bf.sel .lamp { opacity: 1; box-shadow: 0 0 0 2px var(--text), 0 0 0 4px rgba(255, 255, 255, .2); }
 
 /* stems under the waveform */
 .tl-stem .lane-body { height: 30px; background: rgba(255, 255, 255, .015); }
@@ -288,3 +277,33 @@ table.patch select.field { min-width: 180px; }
 .setup-body > .split { height: 100%; }
 .bstage.arrange { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .bstage.arrange .bf .lamp { cursor: grab; }
+
+/* Session view (Ableton-style): looks × groups, launched on the next bar */
+.view-switch { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--bg-sunk); box-shadow: inset 0 0 0 1px var(--line); }
+.view-switch button { border: 0; background: none; color: var(--text-2); font: 500 12px var(--font); padding: 3px 10px; border-radius: 5px; cursor: pointer; }
+.view-switch button.sel { background: var(--surface-3); color: var(--text); box-shadow: 0 0 0 1px var(--line); }
+.session { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.session-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.session-grid { flex: 1; min-height: 0; overflow: auto; display: grid; gap: 3px; padding: 10px 12px; align-content: start;
+  grid-template-columns: repeat(var(--cols), minmax(104px, 1fr)) 116px; }
+.ses-col { font: 600 11px var(--font); color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; padding: 2px 4px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.clip { position: relative; height: 30px; border: 0; border-radius: 4px; padding: 0 8px 0 24px; text-align: left; color: #fff; cursor: pointer;
+  font: 500 12px var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--a) 55%, #0000), color-mix(in srgb, var(--b) 35%, #0000)), #17171b; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); }
+.clip::before { content: ''; position: absolute; left: 8px; top: 50%; width: 0; height: 0; margin-top: -5px; border: 5px solid transparent; border-left: 8px solid rgba(255, 255, 255, .55); border-right: 0; }
+.clip:hover { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .25); }
+.clip.playing { box-shadow: inset 0 0 0 1.5px #fff, 0 0 14px -2px var(--a); }
+.clip.playing::before { border-left-color: var(--pvw); }
+.clip.queued::before { animation: ses-blink .25s steps(2) infinite; border-left-color: var(--pvw); }
+.clip.scene { background: #1c1c21; }
+.clip.stop { background: #121215; color: var(--text-2); padding-left: 8px; text-align: center; }
+.clip.stop::before { display: none; }
+@keyframes ses-blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .clip.queued::before { animation: none; opacity: .5; } }
+
+/* the EQ on the lights */
+.eqm { display: flex; align-items: flex-end; gap: 2px; height: 34px; padding: 4px 0; }
+.eqm i { flex: 1; height: 100%; border-radius: 2px; background: linear-gradient(to top, var(--pvw), #ffd23a 70%, #ff4d4d); transform-origin: bottom; transform: scaleY(0); }
+.tl-view { display: flex; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.session-head .field { width: auto; flex: none; }
+.session-head .small { white-space: nowrap; }

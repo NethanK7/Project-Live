@@ -239,7 +239,8 @@ fn bundled_env(cmd: &mut Command, root: &Path, dirs: &Dirs) {
 fn setup_stamp(root: &Path) -> Result<String, String> {
     let lock = std::fs::read_to_string(root.join("uv.lock")).map_err(|e| format!("Could not read uv.lock: {e}"))?;
     let python = std::fs::read_to_string(root.join("python-version")).unwrap_or_default();
-    Ok(format!("python={}\nsetup=3\n{lock}", python.trim()))   // setup=2: bump when the setup itself changes
+    let framework = std::fs::read_to_string(root.join("framework-hash")).unwrap_or_default();   // installed, not linked: reinstall when it changes
+    Ok(format!("python={}\nframework={}\nsetup=3\n{lock}", python.trim(), framework.trim()))   // setup=2: bump when the setup itself changes
 }
 
 fn start_bundled_core(app: &AppHandle, root: PathBuf) -> Result<(), String> {

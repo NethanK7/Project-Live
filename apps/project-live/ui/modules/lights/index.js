@@ -74,6 +74,7 @@ export default {
   keys: {
     't': ['Tap tempo', () => send('light_tap')],
     'g': ['Lights: GO on the song’s cue list', () => send('light_go', { list: G().cuelists[0].id })],
+    'Tab': ['Lights: switch Arrangement / Session', () => { if (ui.tab !== 'setup') show.toggleView(); }],
   },
   palette: () => {
     const g = G();

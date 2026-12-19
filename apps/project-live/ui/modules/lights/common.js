@@ -8,6 +8,7 @@ export const send = (type, x = {}) => app.send({ type, ...x });
 // The operator's choices on this computer.
 export const ui = {
   tab: prefs.get('lights.tab', 'show'),
+  view: prefs.get('lights.view', 'arrangement'), // the centre of Show: arrangement (the song) | session (launch looks)
   stem: null,                                     // the part (kick, snare...) open in the inspector
   sel: new Set(prefs.get('lights.sel', [])),      // selected fixture ids
   list: null,                                     // cue list open on the Cues tab

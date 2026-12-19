@@ -31,11 +31,11 @@ import uuid
 from ...model import songs as songlib
 from project_framework.kits.audio.analysis import analyse, sections_from_cues
 from project_framework.kits.audio.live import LiveStems
-from project_framework.kits.audio.stems import STEP as STEM_STEP, stems
+from project_framework.kits.audio.stems import STEP as STEM_STEP, eq as eq_bands, stems
 from .fx import FLASH_GAP, FX, FX_LABEL, Clock, FxRunner, Sequencer, clean_fx, hex_rgb
 from project_framework.kits.dmx.outputs import Outputs, clean_output, discover, ports
 from .playback import Playback
-from .react import ACTIONS as REACT_ACTIONS, PARTS, React, clean_rules
+from .react import ACTIONS as REACT_ACTIONS, PARTS, React, clean_eq, clean_rules
 from project_framework.kits.dmx.profiles import ATTRS, BUILTIN, clean_profile, footprint
 from project_framework.kits.dmx.rig import UNIVERSES, clashes, clean_fixture, defaults, encode, next_address
 from .timeline import Player, beat_at, clean_clip, generate, lanes_for, parse_vibe, render as render_timeline
@@ -132,6 +132,8 @@ def upgrade(old):
     }
 
 
+QUANTIZE = {"none": 0, "beat": 1, "bar": 4}        # Session launches wait for the next one of these (in beats)
+
 class Lights:
     def __init__(self, show, publish=lambda msg: None, tempo=lambda: None, position=lambda: None):
         self.show, self.publish, self.heard_at = show, publish, position      # position() -> (song, seconds) | None
@@ -144,6 +146,7 @@ class Lights:
         self.fxr, self.seq, self.outputs = FxRunner(), Sequencer(), Outputs()
         self.pb = {cl["id"]: Playback() for cl in self.cfg["cuelists"]}
         self.programmer, self.prog_fx = {}, []
+        self.session, self.queued = {}, []   # Session view: {group id: cue id} playing; [(beat, group, cue)] waiting for it
         self.blackout = False
         self.hit = 0.0                       # the Flash button and a chorus lift, falling away
         self.react, self.ears, self._tl_last = React(), LiveStems(), None
@@ -188,8 +191,11 @@ class Lights:
                 cue["fx"] = [x for x in (clean_fx(f, ids) for f in cue.get("fx", [])) if x]
         c["outputs"] = {k: clean_output(v, int(k)) for k, v in c.get("outputs", {}).items() if str(k).isdigit()}
         c["react"] = clean_rules(c.get("react"), {g["id"] for g in c["groups"]})
+        c["eq"] = clean_eq(c.get("eq"), {g["id"] for g in c["groups"]})
         c.setdefault("timelines", {})
         c.setdefault("tl_follow", True)
+        if c.get("quantize") not in QUANTIZE:
+            c["quantize"] = "bar"
 
     def profiles(self):
         return {**{p["id"]: p for p in BUILTIN}, **{p["id"]: p for p in self.cfg["profiles"]}}
@@ -636,6 +642,7 @@ class Lights:
             y, sr = librosa.load(path, sr=22050, mono=True)
             a = analyse(y, sr)
             a["stems"] = stems(y, sr)
+            a["eq"] = eq_bands(y, sr)
             s = self.show.songs.get(song)
             if s and s.get("cues"):                    # taught: the band's own section names
                 import numpy as np
@@ -741,6 +748,8 @@ class Lights:
                 c[key] = _num(value, 0, 1, c[key])
             elif key == "fade":
                 c[key] = _num(value, 0, 20, c[key])
+            elif key == "quantize" and value in QUANTIZE:
+                c[key] = value
             elif key == "follow":
                 c[key] = bool(value)
             elif key == "map" and value.get("kind") in KINDS:
@@ -748,6 +757,8 @@ class Lights:
             elif key == "react" and value.get("part") in PARTS:
                 c["react"][value["part"]].update({k: v for k, v in value.items() if k != "part"})
                 c["react"] = clean_rules(c["react"], {g["id"] for g in c["groups"]})
+            elif key == "eq" and isinstance(value, dict):
+                c["eq"] = clean_eq({**c["eq"], **value}, {g["id"] for g in c["groups"]})
             elif key == "song_map" and value.get("kind") in KINDS and value.get("song"):
                 m = c["song_map"].setdefault(str(value["song"]), {})
                 if value.get("look"):
@@ -774,6 +785,7 @@ class Lights:
             if self.player.playing and self.player.by == "transport":
                 return                                 # the timeline's own stems drive it (no echo from speakers)
             self.react.level.update(levels)
+            self.react.eq = list(self.ears.eq)
             self.react.heard = now
             for part in hits:
                 rule = self.cfg["react"].get(part)
@@ -791,6 +803,9 @@ class Lights:
         t = p.position(now)
         prev, self._tl_last = self._tl_last, t
         k = int(t / STEM_STEP)
+        eq = tl["analysis"].get("eq")
+        if eq:
+            self.react.eq = [v / 99 for v in eq[min(k, len(eq) - 1)]]
         for part, d in st.items():
             if part in self.react.level and d["level"]:
                 self.react.level[part] = d["level"][min(k, len(d["level"]) - 1)]
@@ -801,6 +816,50 @@ class Lights:
         self.react.heard = now
 
     # ---- the engine -----------------------------------------------------------------------------
+    # ---- Session view (like Ableton Live's): launch a look on a group, on the next bar or beat ----
+    def launch(self, group=None, cue=None):
+        """Launch `cue` (a look in the first cue list) on `group`, or on every group (a scene).
+        cue None stops the group (or all of them: back to the arrangement)."""
+        with self.lock:
+            groups = [g["id"] for g in self.cfg["groups"]]
+            if group is not None and group not in groups:
+                raise ValueError("No such group")
+            if cue is not None and not any(c["id"] == cue for c in self.cfg["cuelists"][0]["cues"]):
+                raise ValueError("No such look")
+            step = QUANTIZE[self.cfg["quantize"]]
+            b = self.clock.beats
+            at = b if not step else math.ceil(b / step - 0.03) * step      # a hair late still lands on this one
+            for gid in ([group] if group is not None else groups):
+                self.queued = [q for q in self.queued if q[1] != gid] + [(at, gid, cue)]
+        self.show.changed()
+
+    def _session(self, base, beats, dt, now):
+        if self.queued:
+            for _, gid, cue in [q for q in self.queued if q[0] <= beats]:
+                if cue is None:
+                    self.session.pop(gid, None)
+                else:
+                    self.session[gid] = cue
+            self.queued = [q for q in self.queued if q[0] > beats]
+        if not self.session:
+            return
+        cues = {c["id"]: c for c in self.cfg["cuelists"][0]["cues"]}
+        for g in self.cfg["groups"]:
+            cue = cues.get(self.session.get(g["id"]))
+            if not cue:
+                continue
+            mine = set(g["fixtures"])
+            vals = {}
+            for fid in mine:
+                if fid in base:
+                    vals[fid] = {**base[fid], "dim": 0.0, **(cue["values"].get(str(fid)) or {})}
+            for k, f in enumerate(cue["fx"]):
+                ids = [i for i in f["fixtures"] if i in mine]
+                if ids:
+                    self.fxr.apply({**f, "fixtures": ids}, vals, beats, dt, now, ("ses", g["id"], k))
+            for fid, v in vals.items():
+                base[fid].update(v)
+
     def _compose(self, dt, now, live=True):
         """Merge every layer into {fixture id: attributes}. live=False: the static look (for Record)."""
         profiles = self.profiles()
@@ -842,10 +901,14 @@ class Lights:
                 if fid in base:
                     base[fid].update(v)
         if live:
+            self._session(base, beats, dt, now)
             self.seq.apply(self.cfg["sequencer"], base, beats, now)
         if live:
             groups = {g["id"]: g["fixtures"] for g in self.cfg["groups"]}
             self.react.apply(self.cfg["react"], self.cfg["reactive"], base, groups, list(base), dt, now)
+            eq = self.cfg["eq"]
+            xs = {f["id"]: f.get("x", 0.5) for f in self.cfg["fixtures"]}
+            self.react.apply_eq(eq, self.cfg["reactive"], base, sorted(groups.get(eq["group"], list(base)) if eq["group"] else list(base), key=lambda i: xs.get(i, 0.5)))
         for fid, v in self.programmer.items():
             if fid in base:
                 base[fid].update(v)
@@ -932,7 +995,9 @@ class Lights:
                    "beat": round(self.clock.beats, 3), "bpm": round(self.bpm(), 1), "step": self.seq.step,
                    "lists": {cl["id"]: [self.pb[cl["id"]].index, round(self.pb[cl["id"]].progress(), 3)] for cl in self.cfg["cuelists"]},
                    "tl": [self.player.song, round(self.player.position(), 3), self.player.playing, self.player.by],
-                   "stems": {p: [round(self.react.level[p], 2), round(self.react.env[p], 2)] for p in PARTS}}
+                   "stems": {p: [round(self.react.level[p], 2), round(self.react.env[p], 2)] for p in PARTS},
+                   "eq": [round(v, 2) for v in self.react.eq],
+                   "session": self.session, "queued": [[round(a, 2), g, c] for a, g, c in self.queued]}
         if self.monitor:
             msg["dmx"] = list(self.dmx(self.monitor))
         return msg

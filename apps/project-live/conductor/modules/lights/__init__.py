@@ -67,8 +67,14 @@ class Lights(Module):
 
     @command("light_set")
     def set(self, key: str, value=None):
-        """master, reactive, fade, follow, blackout, flash, map, song_map"""
+        """master, reactive, fade, follow, blackout, flash, map, song_map, react, eq, quantize"""
         self.console.set(key, value)
+
+    @command("light_launch")
+    def launch(self, group=None, cue=None):
+        """Session view: launch a look on a group (or every group: a scene), on the next bar.
+        No cue: stop the group (no group either: back to the arrangement)."""
+        self.console.launch(group or None, cue or None)
 
     # ---- programmer ----
     @command("light_prog")

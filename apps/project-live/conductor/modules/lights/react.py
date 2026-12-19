@@ -12,6 +12,9 @@ plays) or from a song's analysed stems while its timeline plays in the app. Each
     breathe   brightness follows the part's level (bass, a voice)
     step      each hit moves the colours one fixture along (a riff, a strum)
 
+The EQ (its own rule, {"on", "group", "amount"}) spreads the sound across the fixtures, from the
+lowest band on the left of the stage to the highest on the right, like a graphic EQ made of lights.
+
 One amount for everything, from chilled to wild, scales them all. Flashes obey the same
 3-a-second cap as every other flash.
 """
@@ -30,6 +33,12 @@ DEFAULT = {
     "guitar": {"on": True, "group": None, "action": "step", "amount": 0.6, "color": ""},
     "vocals": {"on": False, "group": None, "action": "breathe", "amount": 0.3, "color": ""},
 }
+
+
+def clean_eq(rule, group_ids):
+    r = {"on": False, "group": None, "amount": 0.8, **(rule or {})}
+    return {"on": bool(r["on"]), "group": r["group"] if r["group"] in group_ids else None,
+            "amount": min(1.0, max(0.0, float(r["amount"])))}
 
 
 def clean_rules(rules, group_ids):
@@ -52,6 +61,7 @@ class React:
         self.last_hit = {p: -9.0 for p in PARTS}
         self.last_flash = -9.0
         self.heard = -9.0                         # when we last had audio (no audio: no reaction)
+        self.eq = [0.0] * 8                       # the EQ bands, low to high, 0..1
 
     def hit(self, part, rule, now):
         if rule["action"] == "flash":             # flashes share the 3-a-second cap
@@ -62,6 +72,20 @@ class React:
         self.step[part] += 1
         if rule["action"] == "sparkle":
             self.sparks[part] = now
+
+    def apply_eq(self, rule, amount, values, ids):
+        """`ids` left to right on the stage: each fixture shows the band under it."""
+        ids = [i for i in ids if i in values]
+        a = rule["amount"] * min(1.0, 0.5 + amount)
+        if not rule["on"] or not ids or a <= 0:
+            return
+        n = len(ids)
+        for j, i in enumerate(ids):
+            x = j / (n - 1) * 7 if n > 1 else 3.5                 # the ends of the rig are the ends of the EQ; blend between
+            lo = max(0, min(7, int(math.floor(x))))
+            hi, f = min(7, lo + 1), min(1.0, max(0.0, x - lo))
+            band = self.eq[lo] * (1 - f) + self.eq[hi] * f
+            values[i]["dim"] = values[i]["dim"] * (1 - a) + band * a
 
     def apply(self, rules, amount, values, groups, everyone, dt, now):
         """Change `values` ({fixture: attributes}) in place."""

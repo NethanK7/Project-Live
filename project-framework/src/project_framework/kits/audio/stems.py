@@ -1,6 +1,7 @@
 """Stems from a recording: what the drums, the bass, the guitars / keys and the voice are doing.
 
     stems(y, sr) -> {name: {"level": [0..1 every STEP s], "hits": [seconds...]}}
+    eq(y, sr)    -> [[8 bands, 0..99], ...] every STEP s: the song as an EQ, 40 Hz to 11 kHz
     names: kick, snare, hats, bass, guitar, vocals
 
 No AI model, so it runs anywhere: harmonic / percussive separation splits the hits (drums) from the
@@ -25,6 +26,17 @@ BANDS = {   # (source, low Hz, high Hz, onset threshold); tuned on a synthetic b
 def _norm(x):
     hi = np.percentile(x, 98) if len(x) else 1.0
     return np.clip(x / (hi + 1e-9), 0, 1)
+
+
+def eq(y, sr):
+    y = np.asarray(y, dtype=np.float32)
+    S = np.log1p(np.abs(librosa.stft(y, n_fft=N_FFT, hop_length=HOP)) * 10)
+    freqs = librosa.fft_frequencies(sr=sr, n_fft=N_FFT)
+    times = librosa.frames_to_time(np.arange(S.shape[1]), sr=sr, hop_length=HOP)
+    grid = np.arange(0, len(y) / sr, STEP)
+    edges = np.geomspace(40, 11000, 9)
+    rows = [_norm(np.interp(grid, times, S[(freqs >= lo) & (freqs < hi)].mean(axis=0))) for lo, hi in zip(edges, edges[1:], strict=False)]
+    return np.round(np.stack(rows, axis=1) * 99).astype(int).tolist()
 
 
 def stems(y, sr):

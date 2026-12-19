@@ -37,6 +37,8 @@ cp "$workspace/pyproject.toml" "$workspace/uv.lock" "$out/engine/"
 for d in src ui pyproject.toml README.md; do copy "$workspace/project-framework/$d" "$out/engine/project-framework/"; done
 for d in conductor ui pyproject.toml; do copy "$repo/$d" "$out/engine/apps/project-live/"; done
 printf '%s\n' "$py" > "$out/engine/python-version"
+# the framework is installed (not linked) into the app's venv: a new hash makes first-launch setup run again
+(cd "$out/engine/project-framework" && find . -type f | LC_ALL=C sort | xargs shasum | shasum | cut -d' ' -f1) > "$out/engine/framework-hash"
 cp "$uv_bin" "$out/bin/uv-$triple"
 chmod 755 "$out/bin/uv-$triple"
 

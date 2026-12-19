@@ -11,6 +11,13 @@ A clip:  {"id", "start", "end", "kind": "look" | "hit", "colors": [hex], "level"
           "from": 0..1 | None (ramp from this level to `level` across the clip), "fx": type | None,
           "rate": cycles per beat, "size": 0..1}
 A hit is a short flash accent (a strobe on the drop); hits are capped at 3 a second like every flash.
+
+Under the clips, Generate writes a score for each lane, so the lighting moves on every beat:
+    lane["score"] = [[t, colour index, accent, level, spread], ...]   one per beat, plus every kick off the beat
+    lane["moves"] = [[t, pan, tilt], ...]                             moving heads, stepping on guitar hits
+The clip playing at that moment gives the palette and the base level; the score says which colour of
+it, how hard the beat punches (harder when a real kick lands) and how bright (bass and energy, rising
+through builds). "spread" alternates the palette across the fixtures (drops).
 """
 import bisect
 import math
@@ -171,6 +178,55 @@ def generate(analysis, lanes, vibe):
                 add(_clip(a, b, pal[:2], 0.0, "wave", 0.25, frm=0.5 * lvl))
     for lane in lanes:
         lane["clips"].sort(key=lambda c: c["start"])
+        if lane["role"] == "wash":                     # the score does the moving now
+            for c in lane["clips"]:
+                if c["kind"] == "look":
+                    c["fx"] = None
+    return write_score(analysis, lanes, vibe)
+
+
+STEP_BEATS = {"intro": 4, "verse": 2, "build": 1, "drop": 1, "breakdown": 4, "outro": 4}   # colour changes every n beats
+ACCENT = {"intro": 0.15, "verse": 0.35, "build": 0.5, "drop": 0.85, "breakdown": 0.15, "outro": 0.1}
+POSITIONS = [(0.3, 0.62), (0.7, 0.62), (0.5, 0.8), (0.5, 0.45), (0.2, 0.7), (0.8, 0.7)]
+
+
+def _near(sorted_times, t, tol):
+    i = bisect.bisect_left(sorted_times, t - tol)
+    return i < len(sorted_times) and sorted_times[i] <= t + tol
+
+
+def write_score(analysis, lanes, vibe):
+    """A score for every lane: an event on every beat and every kick, lined up with the song's own times."""
+    beats = analysis.get("beats") or []
+    stems = analysis.get("stems") or {}
+    kicks = sorted((stems.get("kick") or {}).get("hits") or [])
+    guitar = sorted((stems.get("guitar") or {}).get("hits") or [])
+    bass = (stems.get("bass") or {}).get("level") or []
+    energy = analysis.get("energy") or []
+    at = lambda arr, t, step=0.25: arr[min(len(arr) - 1, int(t / step))] if arr else 0.5
+    secs = analysis["sections"]
+    sec_of = lambda t: next((s for s in secs if s["start"] <= t < s["end"]), secs[-1])
+    events = sorted([(b, True) for b in beats] + [(k, False) for k in kicks if not _near(beats, k, 0.08)])
+    score, count, ci = [], {}, 0
+    for t, on_beat in events:
+        s = sec_of(t)
+        k = s["kind"]
+        if on_beat:
+            j = count[s["start"]] = count.get(s["start"], -1) + 1
+            ci = j // STEP_BEATS.get(k, 2)
+        kick = _near(kicks, t, 0.07)
+        acc = ACCENT.get(k, 0.3) * (1.0 if kick else 0.55)
+        lv = 0.55 + 0.45 * max(at(bass, t), at(energy, t))
+        if k == "build":                               # climb through the build
+            lv *= 0.55 + 0.45 * (t - s["start"]) / max(0.1, s["end"] - s["start"])
+        score.append([round(t, 3), ci, round(acc, 3), round(min(1.0, lv), 3), 1 if k == "drop" and vibe["movement"] > 0.2 else 0])
+    moves, p = [], 0
+    for t in sorted(set(guitar) | {round(b, 3) for i, b in enumerate(beats) if i % 4 == 0 and sec_of(b)["kind"] == "drop"}):
+        p = (p + 1) % len(POSITIONS)
+        moves.append([round(t, 3), *POSITIONS[p]])
+    for lane in lanes:
+        lane["score"] = score if lane["role"] == "wash" else []
+        lane["moves"] = moves if lane["role"] == "movers" and vibe["movement"] > 0 else []
     return lanes
 
 
@@ -226,6 +282,44 @@ def beat_at(t, beats):
     return i + (t - beats[i]) / (beats[i + 1] - beats[i])
 
 
+_times = {}                                          # score -> its times, for bisect (rebuilt when regenerated)
+
+
+def _event(score, t, within=4.0):
+    if not score:
+        return None
+    key = id(score)
+    times = _times.get(key)
+    if times is None or len(times) != len(score):
+        times = _times[key] = [e[0] for e in score]
+        if len(_times) > 64:
+            _times.pop(next(iter(_times)))
+    j = bisect.bisect_right(times, t) - 1
+    return score[j] if j >= 0 and t - times[j] < within else None
+
+
+def _aim(moves, t):
+    """Where the moving heads point at t: easing from the last move to the current one over 0.3 s."""
+    times = [m[0] for m in moves]
+    j = bisect.bisect_right(times, t) - 1
+    if j < 0:
+        return moves[0][1], moves[0][2]
+    prev = moves[j - 1] if j > 0 else moves[j]
+    p = min(1.0, (t - moves[j][0]) / 0.3)
+    p = p * p * (3 - 2 * p)
+    return prev[1] + (moves[j][1] - prev[1]) * p, prev[2] + (moves[j][2] - prev[2]) * p
+
+
+def look_values(clip, ids, level, cols=None):
+    """A look across fixtures: its colours spread over them, at `level`."""
+    cols = cols or [hex_rgb(c) for c in clip["colors"]]
+    out = {}
+    for k, fid in enumerate(ids):
+        r, g, bl = cols[k % len(cols)]
+        out[fid] = {"dim": level, "r": r, "g": g, "b": bl}
+    return out
+
+
 def render(tl, lanes_fixtures, t, now, player, fxr, dt):
     """{fixture id: attributes} for the timeline at time t (only the fixtures its clips light)."""
     out = {}
@@ -240,13 +334,24 @@ def render(tl, lanes_fixtures, t, now, player, fxr, dt):
             p = (t - look["start"]) / max(1e-3, look["end"] - look["start"])
             lvl = look["level"] if look["from"] is None else look["from"] + (look["level"] - look["from"]) * p
             cols = [hex_rgb(c) for c in look["colors"]]
+            ev = _event(lane.get("score"), t)
             vals = {}
-            for k, fid in enumerate(ids):
-                r, g, bl = cols[k % len(cols)]
-                vals[fid] = {"dim": lvl, "r": r, "g": g, "b": bl}
-            if look["fx"]:
-                fxr.apply({"type": look["fx"], "fixtures": ids, "rate": look["rate"], "spread": 1.0, "size": look["size"],
-                           "colors": look["colors"]}, vals, b, dt, now, ("tl", lane["id"]))
+            if ev:                                     # the score: this beat's colour, level and punch
+                tb, ci, acc, lv, sp = ev
+                level = lvl * lv * ((1 - acc) + acc * math.exp(-(t - tb) / 0.16))
+                for k, fid in enumerate(ids):
+                    r, g, bl = cols[(ci + (k if sp else 0)) % len(cols)]
+                    vals[fid] = {"dim": level, "r": r, "g": g, "b": bl}
+            else:
+                vals = look_values(look, ids, lvl, cols)
+                if look["fx"]:
+                    fxr.apply({"type": look["fx"], "fixtures": ids, "rate": look["rate"], "spread": 1.0, "size": look["size"],
+                               "colors": look["colors"]}, vals, b, dt, now, ("tl", lane["id"]))
+            mv = lane.get("moves")
+            if mv:
+                pan, tilt = _aim(mv, t)
+                for v in vals.values():
+                    v["pan"], v["tilt"] = pan, tilt
             out.update(vals)
         hit = next((c for c in lane["clips"] if c["kind"] == "hit" and c["start"] <= t < c["start"] + HIT_LEN), None)
         if hit:
