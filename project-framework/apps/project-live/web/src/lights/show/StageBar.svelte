@@ -38,8 +38,9 @@
 </div>
 
 <style>
-  .pf-bar { position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 8px; padding: 10px 12px; pointer-events: none; }
-  .pf-bar > :global(*) { pointer-events: auto; }
+  .pf-bar { position: absolute; left: 0; right: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px; pointer-events: none; z-index: 4; }
+  .pf-bar > :global(:not(.grow)) { pointer-events: auto; }
+  .pf-bar > :global(.grow) { pointer-events: none; min-width: 0; }
   .top { top: 0; background: linear-gradient(rgba(0,0,0,.65), transparent); }
   .bottom { bottom: 0; background: linear-gradient(transparent, rgba(0,0,0,.7)); align-items: flex-end; }
   .pf-now { display: flex; align-items: center; gap: 8px; font-size: 14px; }

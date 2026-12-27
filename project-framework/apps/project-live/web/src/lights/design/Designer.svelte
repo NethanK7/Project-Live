@@ -8,12 +8,14 @@
   import { defaultPos, toPlot, type Moved } from '../stage3d/rig3d';
   import Stage3D from '../show/Stage3D.svelte';
   import Num from './Num.svelte';
+  import { alongTruss, POSITIONS, snapToTruss, type Rig } from '../stage3d/positions';
+  import RoomLights from '../show/RoomLights.svelte';
 
   const stage = $derived(G().stage as unknown as Stage);
   const sel = $derived(ui.design);
   const selObj = $derived(sel?.kind === 'object' ? stage.objects.find(o => o.id === sel.id) : undefined);
   const selFix = $derived(sel?.kind === 'fixture' ? G().fixtures.find(f => f.id === sel.id) : undefined);
-  const fpos = (f: any) => (f.pos ?? defaultPos(f, stage)) as [number, number, number];
+  const fpos = (f: any) => (f.pos ?? defaultPos({ ...f, model: profiles()[f.profile]?.model }, stage)) as [number, number, number];
   let view: Stage3D;
   let side = $state<'library' | 'scene'>('library');
 
@@ -38,7 +40,7 @@
     send('light_fixture', { id, fields: { pos, ...(rot ? { rot } : {}), ...toPlot(pos, stage) } });
   }
   function moved(m: Moved) {
-    if (m.kind === 'fixture') return placeFixture(Number(m.id), m.pos, m.rot);
+    if (m.kind === 'fixture') return placeFixture(Number(m.id), ui.snapTruss ? snapToTruss(m.pos, stage) ?? m.pos : m.pos, m.rot);
     const o = stage.objects.find(q => q.id === m.id); if (!o) return;
     const [sx, sy, sz] = m.scale, r2 = (v: number) => Math.round(v * 100) / 100;
     patchObj(o.id, { x: m.pos[0], y: m.pos[1], z: m.pos[2], ry: m.rot[1], w: r2(o.w * sx), h: r2(o.h * sy), d: r2(o.d * (o.type === 'ring' ? sx : sz)) });
@@ -68,6 +70,42 @@
   }
   const dragData = (what: string) => (e: DragEvent) => { e.dataTransfer!.setData('text/x-stage', what); e.dataTransfer!.effectAllowed = 'copy'; };
 
+  /** Patch fixtures and put each where it belongs (the engine numbers them after the last one). */
+  function patchAt(list: { profile: string; pos: [number, number, number]; rot: [number, number] | null }[], group?: string) {
+    let id = Math.max(0, ...G().fixtures.map(f => f.id));
+    for (const f of list) {
+      send('light_patch', { profile: f.profile, count: 1, universe: 1, group: group ?? null });
+      send('light_fixture', { id: ++id, fields: { pos: f.pos, rot: f.rot, ...toPlot(f.pos, stage) } });
+    }
+    return id;
+  }
+  function applyRig(r: Rig) {
+    if (r.objects.length) saveStage({ ...stage, objects: [...stage.objects, ...r.objects] });
+    const last = patchAt(r.fixtures, r.group);
+    ui.design = { kind: 'fixture', id: last };
+  }
+  let hangType = $state('zoomwash'), hangCount = $state(6);
+  function hangOn(t: StageObj) {
+    const mover = profiles()[hangType]?.kind === 'mover';
+    patchAt(alongTruss(t, hangCount, mover ? 0.45 : 0.35).map(pos => ({ profile: hangType, pos, rot: null })), t.name);
+  }
+  const onTruss = (t: StageObj) => G().fixtures.filter(f => { const p = (f as any).pos as number[] | null; if (!p) return false;
+    const q = snapToTruss(p as [number, number, number], { ...stage, objects: [t] }); return q && Math.hypot(p[0] - q[0], p[2] - q[2]) < 0.3; });
+  function spread(t: StageObj) {
+    const fx = onTruss(t).sort((a, b) => (a as any).pos[0] - (b as any).pos[0]);
+    if (!fx.length) return;
+    remember({ fixtures: snapFix(fx.map(f => f.id)) });
+    alongTruss(t, fx.length).forEach((pos, i) => send('light_fixture', { id: fx[i].id, fields: { pos: [pos[0], (fx[i] as any).pos[1], pos[2]], ...toPlot(pos, stage) } }));
+  }
+  function mirror() {
+    if (selObj) {
+      const o: StageObj = { ...selObj, id: obj(selObj.type, 0, 0, 0).id, x: -selObj.x, ry: -selObj.ry, name: selObj.name.replace(/left|right/i, m => (m.toLowerCase() === 'left' ? 'right' : 'left')) };
+      saveStage({ ...stage, objects: [...stage.objects, o] }); ui.design = { kind: 'object', id: o.id };
+    } else if (selFix) {
+      const p = fpos(selFix), r = ((selFix as any).rot ?? null) as number[] | null;
+      ui.design = { kind: 'fixture', id: patchAt([{ profile: selFix.profile, pos: [-p[0], p[1], p[2]], rot: r ? [r[0], -r[1]] : null }]) };
+    }
+  }
   function remove() { if (selObj) { saveStage({ ...stage, objects: stage.objects.filter(o => o.id !== selObj.id) }); ui.design = null; } }
   function duplicate() {
     if (!selObj) return;
@@ -98,17 +136,24 @@
     if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) back(redo, undo); else back(undo, redo); }
     else if (mod && k === 'd') { e.preventDefault(); duplicate(); }
     else if (mod) return;
+    else if (k === 'v') ui.fly = !ui.fly;
+    else if (ui.fly) return;                         // flying: the keys move the camera
     else if (k === 'q') ui.gizmo = 'select'; else if (k === 'w') ui.gizmo = 'translate'; else if (k === 'e') ui.gizmo = 'rotate'; else if (k === 'r') ui.gizmo = 'scale';
     else if (k === 'f') view?.focus();
+    else if (k === 'm' && (selObj || selFix)) mirror();
     else if (e.key === 'Escape') ui.design = null;
     else if ((e.key === 'Delete' || e.key === 'Backspace') && selObj) { e.preventDefault(); remove(); }
   }
 
-  const FLOORS: [string, string][] = [['gloss', 'Black gloss'], ['black', 'Black marley'], ['wood', 'Wood'], ['concrete', 'Concrete']];
-  const WALLS: [string, string][] = [['curtain', 'Curtain'], ['black', 'Black drape'], ['brick', 'Brick'], ['led', 'LED wall']];
-  const SECTIONS: [string, ObjType[]][] = [['Structure', ['truss', 'ring', 'tower', 'riser', 'steps', 'column', 'flat']], ['Video', ['led', 'screen']], ['Band', ['person', 'drums', 'keys', 'speaker']]];
-  const GLYPH: Record<string, string> = { truss: '⊞', ring: '◯', tower: '▥', led: '▦', screen: '▭', riser: '▬', steps: '◢', column: '▮', flat: '▯', drums: '◎', keys: '▤', person: '♟', speaker: '◘' };
-  const KIND: Record<string, [string, string]> = { mover: ['Moving heads', '◉'], par: ['Pars & washes', '●'], strobe: ['Strobes', '✦'], dimmer: ['Dimmers', '◐'], fx: ['Effects', '☁'] };
+  const FLOORS: [string, string][] = [['gloss', 'Black gloss'], ['blackdeck', 'Black stage deck'], ['wood', 'Oak planks'], ['concrete', 'Concrete'], ['rubber', 'Rubber tiles']];
+  const WALLS: [string, string][] = [['curtain', 'Curtain'], ['black', 'Black drape'], ['brick', 'Brick'], ['plaster', 'Plaster'], ['led', 'LED wall']];
+  const SHAPES: [string, string][] = [['end', 'End'], ['thrust', 'Thrust'], ['round', 'Round'], ['tstage', 'T + catwalk']];
+  const SECTIONS: [string, ObjType[]][] = [['Structure', ['truss', 'ring', 'tower', 'riser', 'steps', 'column', 'flat']], ['Video', ['led', 'screen']],
+    ['Band & DJ', ['drums', 'amp', 'guitar', 'keys', 'piano', 'dj', 'mic', 'wedge', 'speaker']]];
+  const GLYPH: Record<string, string> = { truss: '⊞', ring: '◯', tower: '▥', led: '▦', screen: '▭', riser: '▬', steps: '◢', column: '▮', flat: '▯', drums: '◎', keys: '▤',
+    piano: '♪', amp: '◫', guitar: '♫', mic: '⍑', wedge: '◺', dj: '◉', speaker: '◘', person: '⍑' };
+  const KIND: Record<string, [string, string]> = { mover: ['Moving heads', '◉'], par: ['Pars, bars & lasers', '●'], strobe: ['Strobes & blinders', '✦'], dimmer: ['Theatre lanterns', '◐'], fx: ['Effects', '☁'] };
+  const MODEL_ICON: Record<string, string> = { wash: '◉', spot: '◎', beam: '│', par: '●', bar: '▬', blinder: '◍', strobe: '✦', fresnel: '◐', laser: '⟋', fx: '☁' };
   const fixtureTypes = $derived.by(() => {                // the fixture library, by kind (movers first)
     const by: Record<string, any[]> = {};
     for (const p of [...G().builtin, ...(G().profiles as any[])]) (by[p.kind] ||= []).push(p);
@@ -130,6 +175,10 @@
           <div class="presets">{#each Object.entries(PRESETS) as [id, p] (id)}
             <button type="button" class={['preset', { on: stage.preset === id }]} title={p.hint} onclick={() => preset(id)}><b>{p.title}</b><span>{p.hint}</span></button>{/each}</div>
         </section>
+        <section><h4>Lighting positions</h4>
+          <div class="presets">{#each Object.entries(POSITIONS) as [id, p] (id)}
+            <button type="button" class="preset" title={p.hint} onclick={() => applyRig(p.make(stage))}><b>{p.title}</b><span>{p.hint}</span></button>{/each}</div>
+        </section>
         {#each SECTIONS as [title, types] (title)}
           <section><h4>{title}</h4>
             <div class="pf-cards">{#each types as t (t)}
@@ -141,7 +190,7 @@
           <section><h4>{KIND[kind]?.[0] || kind}</h4>
             <div class="rows">{#each list as p (p.id)}
               <button type="button" class="frow" draggable="true" ondragstart={dragData(`fixture:${p.id}`)} onclick={() => addFixture(p.id)} title="Click to add, or drag onto the stage">
-                <i>{KIND[kind]?.[1] || '●'}</i><span>{p.name.split(' (')[0]}</span><small>{p.channels.length} ch</small></button>{/each}</div>
+                <i>{MODEL_ICON[p.model] || KIND[kind]?.[1] || '●'}</i><span>{p.name.split(' (')[0]}</span><small>{p.channels.length} ch</small></button>{/each}</div>
           </section>
         {/each}
         <section><Button onclick={() => hangAll()}>Hang every fixture on the trusses</Button></section>
@@ -157,12 +206,13 @@
   </aside>
 
   <div class="view">
-    <Stage3D bind:this={view} mode="design" house={ui.work} onmove={moved} ondrop={dropped} />
+    <Stage3D bind:this={view} mode="design" onmove={moved} ondrop={dropped} />
     <div class="pf-bar">
       <div class="tools" role="toolbar" aria-label="Tools">{#each tools as [t, g, title] (t)}<button type="button" class={{ on: ui.gizmo === t }} {title} aria-label={title} aria-pressed={ui.gizmo === t} onclick={() => (ui.gizmo = t)}>{g}</button>{/each}</div>
       <div class="tools"><button type="button" title="Undo (⌘Z)" aria-label="Undo" disabled={!undo.length} onclick={() => back(undo, redo)}>↶</button><button type="button" title="Redo (⇧⌘Z)" aria-label="Redo" disabled={!redo.length} onclick={() => back(redo, undo)}>↷</button></div>
-      <div class="tools"><button type="button" class={{ on: ui.grid }} title="Grid (1 m)" aria-label="Grid" aria-pressed={ui.grid} onclick={() => (ui.grid = !ui.grid)}>#</button><button type="button" title="Focus the selection (F)" aria-label="Focus" disabled={!sel} onclick={() => view?.focus()}>◎</button></div>
-      <label class="work" title="Work lights: see the set while you plan"><Icon name="bulb" /><input type="range" min="0" max="1" step="0.01" bind:value={ui.work} aria-label="Work lights" /></label>
+      <div class="tools"><button type="button" class={{ on: ui.grid }} title="Grid (1 m)" aria-label="Grid" aria-pressed={ui.grid} onclick={() => (ui.grid = !ui.grid)}>#</button><button type="button" class={{ on: ui.snapTruss }} title="Snap fixtures onto trusses" aria-label="Snap to trusses" aria-pressed={ui.snapTruss} onclick={() => (ui.snapTruss = !ui.snapTruss)}>⊓</button><button type="button" title="Focus the selection (F)" aria-label="Focus" disabled={!sel} onclick={() => view?.focus()}>◎</button></div>
+      <div class="tools"><button type="button" class={{ on: ui.fly }} title="Free camera: fly anywhere (V)" aria-label="Free camera" aria-pressed={ui.fly} onclick={() => (ui.fly = !ui.fly)}>✈</button></div>
+      <RoomLights />
       <span class="grow"></span>
       <Segmented size="xs" label="Camera" value={ui.camera} onchange={v => (ui.camera = v)} options={[['front', 'Front'], ['foh', 'FOH'], ['side', 'Side'], ['top', 'Top'], ['stage', 'Band']]} />
       <Segmented size="xs" label="Render quality" value={ui.quality} onchange={v => (ui.quality = v)} options={[['high', 'High'], ['medium', 'Med'], ['low', 'Low']]} />
@@ -197,11 +247,18 @@
           {/if}
           <p class="hint">Look: the rig's colours pixel-mapped across the wall. Lyric: the slide on air. Media: a video or image from the Media page.</p>
           {#if selObj.type === 'led'}<Prop label="Shape"><Segmented size="xs" value="" options={[['16:9', '16:9'], ['4:3', '4:3'], ['tall', 'Portrait']]} onchange={v => patchObj(selObj.id, { h: Math.round(selObj.w * (v === '16:9' ? 9 / 16 : v === '4:3' ? 0.75 : 1.75) * 100) / 100 })} /></Prop>{/if}
-        {:else if !['drums', 'keys', 'person'].includes(selObj.type)}
+        {:else if !['person', 'mic'].includes(selObj.type)}
           <h5>Colour</h5>
           <div class="pf-sw">{#each SWATCH as c (c)}<button type="button" class={{ on: selObj.color === c }} style="--c:{c}" aria-label="Colour {c}" onclick={() => patchObj(selObj.id, { color: c })}></button>{/each}<ColorDot value={selObj.color || '#808080'} onchange={c => patchObj(selObj.id, { color: c })} /></div>
         {/if}
-        <div class="pf-row"><Button size="sm" onclick={duplicate}>Duplicate ⌘D</Button><span class="grow"></span><Button size="sm" variant="ghost" onclick={remove}>Delete</Button></div>
+        {#if selObj.type === 'truss' || selObj.type === 'ring'}
+          <h5>Hang fixtures here</h5>
+          <Select label="Fixture type" value={hangType} options={[...G().builtin, ...(G().profiles as any[])].map(p => [p.id, p.name] as [string, string])} onchange={v => (hangType = v)} />
+          <div class="pf-row"><input class="field" type="number" min="1" max="40" bind:value={hangCount} aria-label="How many" /><Button size="sm" variant="primary" onclick={() => hangOn(selObj)}>Hang {hangCount}</Button>
+            <span class="grow"></span><Button size="sm" title="Space the fixtures on this truss evenly" onclick={() => spread(selObj)}>Spread evenly</Button></div>
+          <p class="hint">{onTruss(selObj).length} fixtures on it. They join a group named after the truss: one lane on the timeline.</p>
+        {/if}
+        <div class="pf-row"><Button size="sm" onclick={duplicate}>Duplicate ⌘D</Button><Button size="sm" title="A copy on the other side of the stage" onclick={mirror}>Mirror ⇆</Button><span class="grow"></span><Button size="sm" variant="ghost" onclick={remove}>Delete</Button></div>
       </Panel>
     {:else if selFix}
       {const p = $derived(fpos(selFix))}{const r = $derived(((selFix as any).rot ?? [0, 0]) as number[])}
@@ -214,13 +271,14 @@
         <h5>Hung</h5>
         <div class="g2"><Num label="Tilt" value={r[0]} step={5} min={-180} max={180} unit="°" onchange={v => placeFixture(selFix.id, p, [v, r[1]])} /><Num label="Turn" value={r[1]} step={5} min={-360} max={360} unit="°" onchange={v => placeFixture(selFix.id, p, [r[0], v])} /></div>
         <div class="pf-quick">{#each [['Down', 0], ['Front 30°', -30], ['Back 30°', 30], ['Floor', 180]] as [l, t] (l)}<button type="button" onclick={() => placeFixture(selFix.id, p, [Number(t), r[1]])}>{l}</button>{/each}</div>
-        <div class="pf-row"><Button size="sm" active={testing === selFix.id} onclick={() => test(selFix.id)}>Test</Button><span class="grow"></span>
+        <div class="pf-row"><Button size="sm" active={testing === selFix.id} onclick={() => test(selFix.id)}>Test</Button><Button size="sm" title="Add the same fixture on the other side" onclick={mirror}>Mirror ⇆</Button><span class="grow"></span>
           <Button size="sm" variant="ghost" onclick={() => { send('light_fixtures_delete', { ids: [selFix.id] }); ui.design = null; }}>Remove</Button></div>
       </Panel>
     {:else}
       <Panel title="Stage">
         <h5>Deck</h5>
         <div class="g3"><Num label="W" value={stage.width} min={4} max={60} step={0.5} onchange={v => saveStage({ ...stage, width: v })} /><Num label="D" value={stage.depth} min={3} max={40} step={0.5} onchange={v => saveStage({ ...stage, depth: v })} /><Num label="H" value={stage.deck} min={0} max={3} step={0.1} onchange={v => saveStage({ ...stage, deck: v })} /></div>
+        <Prop label="Shape"><Segmented size="xs" value={stage.shape || 'end'} options={SHAPES} onchange={v => saveStage({ ...stage, shape: v as Stage['shape'] })} /></Prop>
         <Prop label="Floor"><Select value={stage.floor} options={FLOORS} onchange={v => saveStage({ ...stage, floor: v })} /></Prop>
         <Prop label="Back wall"><Select value={stage.wall} options={WALLS} onchange={v => saveStage({ ...stage, wall: v })} /></Prop>
         <Fader label="Haze" value={stage.haze} color="var(--info)" onchange={(v, done) => done && saveStage({ ...stage, haze: v })} />
@@ -230,7 +288,8 @@
           <li>Drag parts and fixtures from the <b>Library</b> onto the stage, or click to add them in the middle.</li>
           <li>Click anything to select it. <b>W</b> move · <b>E</b> rotate · <b>R</b> scale · <b>F</b> focus.</li>
           <li>Drag empty space to look around, scroll to zoom.</li>
-          <li>The bulb slider is work light, so you can see the set. Preview looks along the bottom.</li>
+          <li><b>Room lights</b> (☀) light the whole space up, or take it dark to see only the show. Preview looks along the bottom.</li>
+          <li><b>✈ Fly</b> (V): a free camera. Drag to look, <b>W A S D</b> to move, E / Q up and down, Shift faster.</li>
         </ul>
       </Panel>
     {/if}
@@ -238,7 +297,7 @@
 </div>
 
 <style>
-  .designer { display: grid; grid-template-columns: 264px minmax(0, 1fr) 296px; height: 100%; min-height: 0; }
+  .designer { display: grid; grid-template-columns: clamp(200px, 20vw, 256px) minmax(0, 1fr) clamp(220px, 22vw, 288px); height: 100%; min-height: 0; }
   .pf-left, .right { min-height: 0; background: var(--surface); display: flex; flex-direction: column; }
   .pf-left { border-right: 1px solid var(--line); }
   .right { border-left: 1px solid var(--line); overflow: auto; }
@@ -272,15 +331,14 @@
   .tree i { font-style: normal; width: 14px; text-align: center; color: var(--text-3); }
   .tree .fx { color: var(--yellow); }
   .view { position: relative; min-width: 0; overflow: hidden; }
-  .pf-bar { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; gap: 8px; align-items: center; pointer-events: none; }
-  .pf-bar > * { pointer-events: auto; }
+  .pf-bar { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; pointer-events: none; z-index: 4; }
+  .pf-bar > :not(.grow) { pointer-events: auto; }
+  .pf-bar > .grow { pointer-events: none; min-width: 0; }
   .tools { display: flex; padding: 3px; gap: 2px; border-radius: 10px; background: rgba(20,20,24,.78); backdrop-filter: blur(14px); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08), 0 8px 24px rgba(0,0,0,.4); }
   .tools button { width: 30px; height: 28px; border: 0; border-radius: 7px; background: none; color: var(--text-2); font-size: 15px; cursor: pointer; }
   .tools button:hover:not(:disabled) { background: rgba(255,255,255,.08); color: var(--text); }
   .tools button.on { background: var(--accent); color: #fff; }
   .tools button:disabled { opacity: .3; cursor: default; }
-  .work { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px; border-radius: 10px; background: rgba(20,20,24,.78); backdrop-filter: blur(14px); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); color: var(--yellow); }
-  .work input { width: 90px; }
   .looks { position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; gap: 4px; align-items: center; padding: 5px; border-radius: 12px; overflow-x: auto;
     background: rgba(20,20,24,.78); backdrop-filter: blur(14px); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08), 0 8px 24px rgba(0,0,0,.4); }
   .lbl { padding: 0 6px; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }
