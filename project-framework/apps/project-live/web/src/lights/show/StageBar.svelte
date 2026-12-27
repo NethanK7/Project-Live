@@ -25,6 +25,7 @@
 <div class="pf-bar bottom">
   <Knob size={34} label="Wild" value={G().reactive} reset={0.5} color="var(--purple)" onchange={(v) => send('light_set', { key: 'reactive', value: v })} />
   <Knob size={34} label="Master" value={G().master} reset={1} color="var(--text)" onchange={(v) => send('light_set', { key: 'master', value: v })} />
+  <Button size="sm" variant={G().listen === false ? 'danger' : 'default'} title="Kill switch for live mic / beat detection so room noise stops triggering the lights" onclick={() => send('light_set', { key: 'listen', value: G().listen === false })}>{G().listen === false ? 'Beat muted' : 'Beat mic'}</Button>
   <span class="grow"></span>
   <Button size="sm" icon="edit" title="Plan the stage: parts, LED walls, where every fixture hangs" onclick={() => (ui.tab = 'stage')}>Design stage</Button>
   <Segmented size="xs" label="Render quality" value={ui.quality} onchange={v => (ui.quality = v)} options={[['high', 'High'], ['medium', 'Medium'], ['low', 'Low']]} />

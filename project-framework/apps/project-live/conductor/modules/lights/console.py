@@ -127,7 +127,7 @@ def upgrade(old):
         "outputs": outputs,
         "tempo": {"source": "manual", "bpm": 120.0},
         "master": _num(old.get("master"), 0, 1, 1.0), "reactive": _num(old.get("reactive"), 0, 1, 0.5),
-        "fade": _num(old.get("fade"), 0, 20, 1.5), "follow": bool(old.get("follow", True)),
+        "fade": _num(old.get("fade"), 0, 20, 1.5), "follow": bool(old.get("follow", True)), "listen": bool(old.get("listen", True)),
         "map": {**{"verse": "Cool", "chorus": "Bright", "bridge": "Worship", "other": "Ambient"}, **(old.get("map") or {})},
         "song_map": old.get("song_map") or {},
     }
@@ -194,6 +194,7 @@ class Lights:
         c["react"] = clean_rules(c.get("react"), {g["id"] for g in c["groups"]})
         c["eq"] = clean_eq(c.get("eq"), {g["id"] for g in c["groups"]})
         c.setdefault("timelines", {})
+        c.setdefault("listen", True)
         c.pop("tl_follow", None)                   # from when the AI followed the band
         if c.get("tempo", {}).get("source") not in ("tap", "manual"):
             c["tempo"] = {"source": "manual", "bpm": float(c.get("tempo", {}).get("bpm") or 120.0)}
@@ -430,6 +431,7 @@ class Lights:
             row = 0.15 + 0.7 * ((len({f["y"] for f in fixtures})) % 4) / 3
             base = (name or "").strip() or p["name"].split(" (")[0]
             a = int(address) if address else None
+            first = 1 + sum(1 for f in fixtures if f["name"].startswith(base + " "))   # Beam 5, 6... after Beam 1-4
             added, full = [], None
             for k in range(count):
                 at = a + k * size if a else next_address(fixtures, profiles, universe, size)
@@ -444,13 +446,17 @@ class Lights:
                         full = f"Every universe is full: patched {k} of {count}"
                         break
                     full = f"Universe {universe - 1} was full: the rest start in universe {universe}"
-                f = clean_fixture({"name": f"{base} {k + 1}", "profile": p["id"], "universe": universe, "address": at,
+                f = clean_fixture({"name": f"{base} {first + k}", "profile": p["id"], "universe": universe, "address": at,
                                    "x": (k + 0.5) / count, "y": row}, profiles, fid)
                 fixtures.append(f)
                 added.append(fid)
                 fid += 1
-            if added:
-                self.cfg["groups"].append({"id": _id("g"), "name": base, "fixtures": added})
+            if added:                                   # more of a kind join its group (a new kind gets one)
+                g = next((g for g in self.cfg["groups"] if g["name"] == base), None)
+                if g:
+                    g["fixtures"] += added
+                else:
+                    self.cfg["groups"].append({"id": _id("g"), "name": base, "fixtures": added})
         if full:
             self.show.say(full, "warn")
         self._changed()
@@ -761,6 +767,12 @@ class Lights:
                 c[key] = value
             elif key == "follow":
                 c[key] = bool(value)
+            elif key == "listen":
+                c["listen"] = bool(value)
+                if not c["listen"]:
+                    self.react.level = {k: 0.0 for k in self.react.level}
+                    self.react.eq = [0.0] * len(self.react.eq)
+                    self.react.heard = 0.0
             elif key == "map" and value.get("kind") in KINDS:
                 c["map"][value["kind"]] = value.get("look") or ""
             elif key == "react" and value.get("part") in PARTS:
@@ -791,8 +803,8 @@ class Lights:
         now = time.monotonic() if now is None else now
         hits, levels = self.ears.feed(block)
         with self.lock:
-            if self.player.playing:
-                return                                 # the timeline's own stems drive it (no echo from speakers)
+            if not self.cfg.get("listen", True) or self.player.playing:
+                return                                 # mic kill switch on, or the timeline's own stems drive it (no echo from speakers)
             self.react.level.update(levels)
             self.react.eq = list(self.ears.eq)
             self.react.heard = now
@@ -912,7 +924,7 @@ class Lights:
         if live:
             self._session(base, beats, dt, now)
             self.seq.apply(self.cfg["sequencer"], base, beats, now)
-        if live:
+        if live and (self.player.playing or self.cfg.get("listen", True)):
             groups = {g["id"]: g["fixtures"] for g in self.cfg["groups"]}
             self.react.apply(self.cfg["react"], self.cfg["reactive"], base, groups, list(base), dt, now)
             eq = self.cfg["eq"]

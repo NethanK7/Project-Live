@@ -71,7 +71,7 @@ export interface Commands {
   light_release: { list: string; };
   /** lights */
   light_seq: { fields: unknown; };
-  /** lights: master, reactive, fade, follow, blackout, flash, map, song_map, react, eq, quantize */
+  /** lights: master, reactive, fade, follow, listen, blackout, flash, map, song_map, react, eq, quantize */
   light_set: { key: string; value?: unknown; };
   /** lights: The stage designer: the stage's size, finishes and everything on it. */
   light_stage: { stage: unknown; };
@@ -333,6 +333,7 @@ export type State = {
       name: string;
     }[];
     kinds: string[];
+    listen: boolean;
     look: string;
     looks: {
       colors: string[];

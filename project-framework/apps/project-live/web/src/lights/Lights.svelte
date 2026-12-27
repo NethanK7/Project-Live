@@ -30,6 +30,7 @@
   {:else}
     <Tabs value={ui.tab} tabs={[['show', 'Show'], ['stage', 'Stage'], ['setup', 'Setup'], ['console', 'Console']]} onchange={v => (ui.tab = v)}>
       {#snippet end()}
+        <Button size="xs" variant={G().listen === false ? 'danger' : 'ghost'} title="Kill switch for live mic / beat detection so room noise stops triggering the lights" onclick={() => send('light_set', { key: 'listen', value: G().listen === false })}>{G().listen === false ? 'Beat muted' : 'Beat mic'}</Button>
         <Button size="xs" variant={isAllOff() ? 'danger' : 'ghost'} title="Turn off all lights (stage fixtures and room lights)" onclick={toggleAllOff}>{isAllOff() ? 'Lights on' : 'All off'}</Button>
         {#if G().blackout}<Pill tone="live">Blackout</Pill>{/if}
         {#if !live.connected}<Pill tone="warn">Engine offline</Pill>{/if}

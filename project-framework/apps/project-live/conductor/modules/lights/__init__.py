@@ -59,7 +59,7 @@ class Lights(Module):
 
     @command("light_set")
     def set(self, key: str, value=None):
-        """master, reactive, fade, follow, blackout, flash, map, song_map, react, eq, quantize"""
+        """master, reactive, fade, follow, listen, blackout, flash, map, song_map, react, eq, quantize"""
         self.console.set(key, value)
 
     @command("light_launch")
