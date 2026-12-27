@@ -19,6 +19,7 @@ it, how hard the beat punches (harder when a real kick lands) and how bright (ba
 through builds). "spread" alternates the palette across the fixtures (drops).
 """
 import bisect
+import colorsys
 import math
 import re
 import time
@@ -312,6 +313,73 @@ def look_values(clip, ids, level, cols=None):
     return out
 
 
+# ---- automation: curves drawn over a lane, as in Ableton Live --------------------------------------
+# A lane may carry curves for any of these; each is a list of breakpoints [t, value 0..1, bend], where
+# bend shapes the segment that starts there (0 straight, -1..1 curved, "hold" keeps the value until the
+# next point). Played back, they shape that lane's lights on top of its clips.
+AUTO = {"dim": "Intensity", "hue": "Colour (hue)", "sat": "Saturation", "pan": "Pan", "tilt": "Tilt", "zoom": "Zoom", "speed": "Effect speed"}
+
+
+def clean_auto(points, duration):
+    """Whatever the window drew -> sorted breakpoints inside the song (at most 4000)."""
+    out = {}
+    for q in (points or [])[:4000]:
+        try:
+            t, v = float(q[0]), float(q[1])
+            bend = q[2] if len(q) > 2 and q[2] == "hold" else max(-1.0, min(1.0, float(q[2]))) if len(q) > 2 else 0.0
+        except (TypeError, ValueError, IndexError):
+            continue
+        if t != t or v != v:
+            continue
+        t = round(min(max(0.0, t), duration or 1e6), 3)
+        out[t] = [t, round(min(1.0, max(0.0, v)), 4), bend]       # one point per moment: the last one drawn wins
+    return [out[k] for k in sorted(out)]
+
+
+def auto_at(points, t):
+    """The curve's value at time t: flat before the first point and after the last."""
+    if not points:
+        return None
+    if t <= points[0][0]:
+        return points[0][1]
+    i = bisect.bisect_right([p[0] for p in points], t) - 1
+    if i >= len(points) - 1:
+        return points[-1][1]
+    (t0, v0, bend), (t1, v1, _) = points[i], points[i + 1]
+    if bend == "hold":
+        return v0
+    x = (t - t0) / max(1e-6, t1 - t0)
+    if bend:                                           # a curved segment: ease in (bend < 0) or out (bend > 0)
+        x = x ** (2 ** (-bend * 2.5))
+    return v0 + (v1 - v0) * x
+
+
+def apply_auto(auto, vals, t):
+    """Shape a lane's fixture values by its curves at time t (in place)."""
+    a = {k: auto_at(p, t) for k, p in (auto or {}).items() if p}
+    if not a or not vals:
+        return
+    for v in vals.values():
+        if a.get("dim") is not None:
+            v["dim"] = v.get("dim", 0.0) * a["dim"]
+        if a.get("hue") is not None or a.get("sat") is not None:
+            h, sat, val = colorsys.rgb_to_hsv(v.get("r", 1.0), v.get("g", 1.0), v.get("b", 1.0))
+            if a.get("hue") is not None:
+                h = (h + a["hue"]) % 1.0                # turn the colour wheel: 0 keeps the look's colours
+            if a.get("sat") is not None:
+                sat *= a["sat"]                         # towards white
+            v["r"], v["g"], v["b"] = colorsys.hsv_to_rgb(h, sat, val)
+        for k in ("pan", "tilt", "zoom"):
+            if a.get(k) is not None:
+                v[k] = a[k]
+
+
+def speed_of(auto, t):
+    """The effect-speed curve as a multiplier: 0.5 is normal, 0 a quarter, 1 four times."""
+    x = auto_at((auto or {}).get("speed"), t)
+    return 1.0 if x is None else 2 ** ((x - 0.5) * 4)
+
+
 def render(tl, lanes_fixtures, t, now, player, fxr, dt):
     """{fixture id: attributes} for the timeline at time t (only the fixtures its clips light)."""
     out = {}
@@ -337,13 +405,14 @@ def render(tl, lanes_fixtures, t, now, player, fxr, dt):
             else:
                 vals = look_values(look, ids, lvl, cols)
                 if look["fx"]:
-                    fxr.apply({"type": look["fx"], "fixtures": ids, "rate": look["rate"], "spread": 1.0, "size": look["size"],
+                    fxr.apply({"type": look["fx"], "fixtures": ids, "rate": look["rate"] * speed_of(lane.get("auto"), t), "spread": 1.0, "size": look["size"],
                                "colors": look["colors"]}, vals, b, dt, now, ("tl", lane["id"]))
             mv = lane.get("moves")
             if mv:
                 pan, tilt = _aim(mv, t)
                 for v in vals.values():
                     v["pan"], v["tilt"] = pan, tilt
+            apply_auto(lane.get("auto"), vals, t)
             out.update(vals)
         hit = next((c for c in lane["clips"] if c["kind"] == "hit" and c["start"] <= t < c["start"] + HIT_LEN), None)
         if hit:

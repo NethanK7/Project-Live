@@ -116,8 +116,8 @@ class Lights(Module):
 
     # ---- patch ----
     @command("light_patch")
-    def patch(self, profile: str, count: int = 1, universe: int = 1, address=None, name=None):
-        self.console.patch_add(profile, count, universe, address, name)
+    def patch(self, profile: str, count: int = 1, universe: int = 1, address=None, name=None, group=None):
+        self.console.patch_add(profile, count, universe, address, name, group)
 
     @command("light_fixture")
     def fixture(self, id: int, fields: dict):
@@ -218,6 +218,11 @@ class Lights(Module):
     @command("light_tl_lane")
     def tl_lane(self, song: str, fields: dict, lane=None):
         self.console.tl_lane(song, lane, fields)
+
+    @command("light_tl_auto")
+    def tl_auto(self, song: str, lane: str, param: str, points: list):
+        """An automation curve on a lane: [[seconds, value 0..1, bend], ...]; [] removes it."""
+        self.console.tl_auto(song, lane, param, points)
 
     @command("light_tl_lane_delete")
     def tl_lane_delete(self, song: str, lane: str):

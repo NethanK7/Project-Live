@@ -39,7 +39,7 @@ from .react import ACTIONS as REACT_ACTIONS, PARTS, React, clean_eq, clean_rules
 from project_framework.kits.dmx.profiles import ATTRS, BUILTIN, clean_profile, footprint
 from project_framework.kits.dmx.rig import UNIVERSES, clashes, clean_fixture, defaults, encode, next_address
 from .stage import clean_stage
-from .timeline import Player, beat_at, clean_clip, generate, lanes_for, parse_vibe, render as render_timeline
+from .timeline import AUTO, Player, clean_auto, beat_at, clean_clip, generate, lanes_for, parse_vibe, render as render_timeline
 
 FPS = 40
 KINDS = ("verse", "chorus", "bridge", "other")
@@ -419,7 +419,7 @@ class Lights:
             self.pb.pop(cl["id"], None)
         self._changed()
 
-    def patch_add(self, profile, count=1, universe=1, address=None, name=None):
+    def patch_add(self, profile, count=1, universe=1, address=None, name=None, group=None):
         with self.lock:
             profiles = self.profiles()
             p = profiles.get(profile)
@@ -452,11 +452,12 @@ class Lights:
                 added.append(fid)
                 fid += 1
             if added:                                   # more of a kind join its group (a new kind gets one)
-                g = next((g for g in self.cfg["groups"] if g["name"] == base), None)
+                gname = (str(group).strip()[:32] if group else "") or base    # a lighting position ("Front light"), else the type
+                g = next((g for g in self.cfg["groups"] if g["name"] == gname), None)
                 if g:
                     g["fixtures"] += added
                 else:
-                    self.cfg["groups"].append({"id": _id("g"), "name": base, "fixtures": added})
+                    self.cfg["groups"].append({"id": _id("g"), "name": gname, "fixtures": added})
         if full:
             self.show.say(full, "warn")
         self._changed()
@@ -727,6 +728,23 @@ class Lights:
                 ln["group"] = fields["group"] if any(g["id"] == fields["group"] for g in self.cfg["groups"]) else None
             if fields.get("role") in ("wash", "movers", "strobe"):
                 ln["role"] = fields["role"]
+        self._changed()
+
+    def tl_auto(self, song, lane, param, points):
+        """Set one automation curve of a lane (an empty list removes it)."""
+        if param not in AUTO:
+            raise ValueError("Unknown automation")
+        with self.lock:
+            tl = self._tl(song)
+            ln = next((x for x in tl["lanes"] if x["id"] == lane), None)
+            if ln is None:
+                raise ValueError("No such lane")
+            pts = clean_auto(points, tl["analysis"].get("duration"))
+            auto = ln.setdefault("auto", {})
+            if pts:
+                auto[param] = pts
+            else:
+                auto.pop(param, None)
         self._changed()
 
     def tl_lane_delete(self, song, lane):
@@ -1029,7 +1047,7 @@ class Lights:
                     "tl_open": self.tl_open, "analysing": sorted(self.analysing),
                     "tl_play": {"song": self.player.song, "at": round(self.player.position(), 3), "playing": self.player.playing},
                     "parts": list(PARTS), "react_actions": list(REACT_ACTIONS),
-                    "builtin": BUILTIN, "attrs": ATTRS, "fx_types": FX_LABEL, "fx_moves": FX, "kinds": list(KINDS),
+                    "builtin": BUILTIN, "attrs": ATTRS, "auto_params": AUTO, "fx_types": FX_LABEL, "fx_moves": FX, "kinds": list(KINDS),
                     "programmer": {str(k): v for k, v in self.programmer.items()}, "prog_fx": self.prog_fx,
                     "playing": {cl["id"]: {"index": self.pb[cl["id"]].index, "active": self.pb[cl["id"]].active} for cl in c["cuelists"]},
                     "blackout": self.blackout, "bpm": round(self.bpm(), 1), "error": self.error,
