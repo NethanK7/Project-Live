@@ -18,15 +18,7 @@ class Lights(Module):
 
     def __init__(self, app):
         super().__init__(app)
-        self.console = Console(self.show, app.publish, tempo=lambda: app.listener.tempo, position=self._heard)
-
-    def _heard(self):
-        """(song, seconds) while the AI follows a song by its music, else None."""
-        li = self.app.listener
-        cur = getattr(li, "cur", None)
-        if li.mode == "listen" and getattr(li, "status", None) == "following" and cur:
-            return cur["song_id"], li.pos
-        return None
+        self.console = Console(self.show, app.publish)
 
     def state(self):
         return {"lighting": self.console.state()}
@@ -135,6 +127,11 @@ class Lights(Module):
     def fixtures_delete(self, ids: list):
         self.console.fixtures_delete([int(i) for i in ids])
 
+    @command("light_stage")
+    def stage(self, stage):
+        """The stage designer: the stage's size, finishes and everything on it."""
+        self.console.stage_set(stage)
+
     @command("light_group")
     def group(self, name: str, fixtures: list, id=None):
         self.console.group_save(id, name, [int(i) for i in fixtures])
@@ -230,9 +227,6 @@ class Lights(Module):
     def tl_play(self, song: str, at: float = 0.0, playing: bool = True):
         self.console.tl_play(song, at, playing)
 
-    @command("light_tl_follow")
-    def tl_follow(self, on: bool):
-        self.console.tl_follow(on)
 
     @command("light_tl_delete")
     def tl_delete(self, song: str):

@@ -6,10 +6,10 @@
     cue lists    recorded looks with fade / delay / follow times, each with GO / BACK / release and
                  a fader; a list can chase, stepping every N beats                      playback.py
     effects      wave, chase, pulse, sparkle, strobe, rainbow, colour chase, circle, sweep     fx.py
-    beat         tempo from the AI, tap or typed; a step sequencer plays patterns on it       fx.py
+    beat         tempo tapped or typed; a step sequencer plays patterns on it       fx.py
     outputs      each universe to Art-Net, sACN or a USB DMX interface                  outputs.py
     timelines    a song analysed (beats, sections, energy), lighting generated from a vibe in
-                 plain words, edited on lanes, played locked to the band               timeline.py
+                 plain words, edited on lanes, played from the transport               timeline.py
 
 Every frame (40 a second) the layers are merged, lowest first:
     fixture defaults -> cue lists (intensity: highest wins, scaled by the list's fader; colour and
@@ -38,6 +38,7 @@ from .playback import Playback
 from .react import ACTIONS as REACT_ACTIONS, PARTS, React, clean_eq, clean_rules
 from project_framework.kits.dmx.profiles import ATTRS, BUILTIN, clean_profile, footprint
 from project_framework.kits.dmx.rig import UNIVERSES, clashes, clean_fixture, defaults, encode, next_address
+from .stage import clean_stage
 from .timeline import Player, beat_at, clean_clip, generate, lanes_for, parse_vibe, render as render_timeline
 
 FPS = 40
@@ -124,7 +125,7 @@ def upgrade(old):
                       "chase": {"on": False, "beats": 1}, "loop": True, "fader": 1.0}],
         "sequencer": {"on": False, "steps": 16, "per_beat": 4, "tracks": []},
         "outputs": outputs,
-        "tempo": {"source": "ai" if old.get("beat_sync", True) else "manual", "bpm": 120.0},
+        "tempo": {"source": "manual", "bpm": 120.0},
         "master": _num(old.get("master"), 0, 1, 1.0), "reactive": _num(old.get("reactive"), 0, 1, 0.5),
         "fade": _num(old.get("fade"), 0, 20, 1.5), "follow": bool(old.get("follow", True)),
         "map": {**{"verse": "Cool", "chorus": "Bright", "bridge": "Worship", "other": "Ambient"}, **(old.get("map") or {})},
@@ -135,14 +136,14 @@ def upgrade(old):
 QUANTIZE = {"none": 0, "beat": 1, "bar": 4}        # Session launches wait for the next one of these (in beats)
 
 class Lights:
-    def __init__(self, show, publish=lambda msg: None, tempo=lambda: None, position=lambda: None):
-        self.show, self.publish, self.heard_at = show, publish, position      # position() -> (song, seconds) | None
+    def __init__(self, show, publish=lambda msg: None):
+        self.show, self.publish = show, publish
         self.lock = threading.RLock()
         p = self._path()
         saved = json.loads(p.read_text()) if p.exists() else {}
         self.cfg = saved if saved.get("version") == 2 else upgrade(saved)
         self._clean()
-        self.clock = Clock(self.cfg["tempo"], tempo)
+        self.clock = Clock(self.cfg["tempo"])
         self.fxr, self.seq, self.outputs = FxRunner(), Sequencer(), Outputs()
         self.pb = {cl["id"]: Playback() for cl in self.cfg["cuelists"]}
         self.programmer, self.prog_fx = {}, []
@@ -193,7 +194,10 @@ class Lights:
         c["react"] = clean_rules(c.get("react"), {g["id"] for g in c["groups"]})
         c["eq"] = clean_eq(c.get("eq"), {g["id"] for g in c["groups"]})
         c.setdefault("timelines", {})
-        c.setdefault("tl_follow", True)
+        c.pop("tl_follow", None)                   # from when the AI followed the band
+        if c.get("tempo", {}).get("source") not in ("tap", "manual"):
+            c["tempo"] = {"source": "manual", "bpm": float(c.get("tempo", {}).get("bpm") or 120.0)}
+        c["stage"] = clean_stage(c.get("stage"))
         if c.get("quantize") not in QUANTIZE:
             c["quantize"] = "bar"
 
@@ -456,6 +460,12 @@ class Lights:
             self.cfg["fixtures"][i] = clean_fixture({**self.cfg["fixtures"][i], **fields}, self.profiles(), fid)
         self._changed(slider="x" in fields or "y" in fields)
 
+    def stage_set(self, stage):
+        """The whole stage, as the designer sends it (cleaned first)."""
+        with self.lock:
+            self.cfg["stage"] = clean_stage(stage)
+        self._changed()
+
     def fixtures_delete(self, ids):
         with self.lock:
             gone = set(ids)
@@ -515,12 +525,10 @@ class Lights:
     # ---- beat, sequencer, outputs ----------------------------------------------------------------
     def set_tempo(self, source=None, bpm=None):
         with self.lock:
-            if source in ("ai", "tap", "manual"):
+            if source in ("tap", "manual"):
                 self.cfg["tempo"]["source"] = source
             if bpm is not None:
                 self.cfg["tempo"]["bpm"] = round(_num(bpm, 40, 240, 120), 1)
-                if self.cfg["tempo"]["source"] == "ai" and source is None:
-                    self.cfg["tempo"]["source"] = "manual"
         self._changed()
 
     def tap(self):
@@ -610,7 +618,7 @@ class Lights:
         return tl
 
     def audio_path(self, song):
-        """The audio a song's timeline is analysed from: a file chosen for it, else its Teach recording."""
+        """The audio a song's timeline is analysed from: a file chosen for it (or a recording made by older versions)."""
         tl = self.cfg["timelines"].get(song) or {}
         if tl.get("audio") and Path(tl["audio"]).is_file():
             return tl["audio"]
@@ -634,7 +642,7 @@ class Lights:
         """Analyse a song's audio (a few seconds of work; run it off the event loop)."""
         path = self.audio_path(song)
         if not path:
-            raise ValueError("Choose the song's audio first (or Teach the song once)")
+            raise ValueError("Choose the song's audio first")
         self.analysing.add(song)
         self.show.changed()
         try:
@@ -667,8 +675,10 @@ class Lights:
             if not tl["analysis"].get("sections"):
                 raise ValueError("Analyse the song first")
             parsed = parse_vibe(vibe)
-            if not tl["lanes"]:
-                tl["lanes"] = lanes_for(self.cfg["groups"], self.cfg["fixtures"], self.profiles())
+            # groups made since the song was analysed get a lane too (the lanes already there are kept)
+            have = {ln["group"] for ln in tl["lanes"]}
+            tl["lanes"] += [ln for ln in lanes_for(self.cfg["groups"], self.cfg["fixtures"], self.profiles())
+                            if ln["group"] not in have]
             generate(tl["analysis"], tl["lanes"], parsed)
             tl["vibe"], tl["parsed"] = str(vibe or "")[:400], parsed
         self._changed()
@@ -718,7 +728,7 @@ class Lights:
 
     def tl_play(self, song, at=0.0, playing=True):
         with self.lock:
-            self.player.set(song, max(0.0, float(at)), playing, "transport")
+            self.player.set(song, max(0.0, float(at)), playing)
         self.show.changed()
 
     def tl_delete(self, song):
@@ -728,10 +738,6 @@ class Lights:
                 self.player.stop()
         self._changed()
 
-    def tl_follow(self, on):
-        with self.lock:
-            self.cfg["tl_follow"] = bool(on)
-        self._changed()
 
     # ---- live controls ----------------------------------------------------------------------------
     def set(self, key, value):
@@ -782,7 +788,7 @@ class Lights:
         now = time.monotonic() if now is None else now
         hits, levels = self.ears.feed(block)
         with self.lock:
-            if self.player.playing and self.player.by == "transport":
+            if self.player.playing:
                 return                                 # the timeline's own stems drive it (no echo from speakers)
             self.react.level.update(levels)
             self.react.eq = list(self.ears.eq)
@@ -795,7 +801,7 @@ class Lights:
     def _timeline_stems(self, now):
         """While a timeline plays in the app, its analysed stems drive the reactions."""
         p = self.player
-        tl = self.cfg["timelines"].get(p.song) if p.playing and p.by == "transport" else None
+        tl = self.cfg["timelines"].get(p.song) if p.playing else None
         st = tl and tl["analysis"].get("stems")
         if not st:
             self._tl_last = None
@@ -920,18 +926,9 @@ class Lights:
     def tick(self, dt, now=None):
         """One frame: advance time, merge the layers, apply the music and the masters."""
         now = time.monotonic() if now is None else now
-        heard = None
-        try:
-            heard = self.heard_at() if self.cfg["tl_follow"] else None
-        except Exception:
-            pass
         with self.lock:
             self._pending = []
             p = self.player
-            if heard and heard[0] in self.cfg["timelines"]:
-                p.follow(heard[0], heard[1], now)          # the band is playing a song with a timeline
-            elif p.by == "band" and p.playing:
-                p.stop()                                   # the AI lost the song: stop where we are
             tl = self.cfg["timelines"].get(p.song) if p.playing else None
             if tl and tl["analysis"].get("duration") and p.position(now) > tl["analysis"]["duration"]:
                 p.stop()
@@ -994,7 +991,7 @@ class Lights:
                    "pos": [[round(self.values.get(f["id"], {}).get(k, 0.5), 3) for k in ("pan", "tilt")] for f in self.cfg["fixtures"]],
                    "beat": round(self.clock.beats, 3), "bpm": round(self.bpm(), 1), "step": self.seq.step,
                    "lists": {cl["id"]: [self.pb[cl["id"]].index, round(self.pb[cl["id"]].progress(), 3)] for cl in self.cfg["cuelists"]},
-                   "tl": [self.player.song, round(self.player.position(), 3), self.player.playing, self.player.by],
+                   "tl": [self.player.song, round(self.player.position(), 3), self.player.playing],
                    "stems": {p: [round(self.react.level[p], 2), round(self.react.env[p], 2)] for p in PARTS},
                    "eq": [round(v, 2) for v in self.react.eq],
                    "session": self.session, "queued": [[round(a, 2), g, c] for a, g, c in self.queued]}
@@ -1015,7 +1012,7 @@ class Lights:
                     "tl_songs": {sid: {"analysed": bool(t["analysis"].get("sections")), "clips": sum(len(x["clips"]) for x in t["lanes"]),
                                        "audio": bool(self.audio_path(sid))} for sid, t in tls.items()},
                     "tl_open": self.tl_open, "analysing": sorted(self.analysing),
-                    "tl_play": {"song": self.player.song, "at": round(self.player.position(), 3), "playing": self.player.playing, "by": self.player.by},
+                    "tl_play": {"song": self.player.song, "at": round(self.player.position(), 3), "playing": self.player.playing},
                     "parts": list(PARTS), "react_actions": list(REACT_ACTIONS),
                     "builtin": BUILTIN, "attrs": ATTRS, "fx_types": FX_LABEL, "fx_moves": FX, "kinds": list(KINDS),
                     "programmer": {str(k): v for k, v in self.programmer.items()}, "prog_fx": self.prog_fx,
