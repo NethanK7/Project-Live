@@ -4,16 +4,21 @@ floor, z toward the audience (0 = middle of the deck). Fixtures carry their own 
 
     clean_stage(d)   whatever the window sent -> a stage that is safe to store and draw
 """
+import re
 import uuid
 
 TYPES = {        # type -> default size (w, h, d)
-    "truss": (8.0, 0.3, 0.3), "led": (4.0, 2.25, 0.12), "riser": (3.0, 0.4, 2.0), "drums": (1.6, 1.2, 1.4),
-    "person": (0.5, 1.75, 0.4), "speaker": (0.7, 1.4, 0.6), "screen": (3.2, 1.8, 0.05),
+    "truss": (8.0, 0.3, 0.3), "ring": (4.0, 0.3, 4.0), "tower": (0.3, 5.0, 0.3), "led": (4.0, 2.25, 0.12),
+    "screen": (3.2, 1.8, 0.05), "riser": (3.0, 0.4, 2.0), "steps": (1.5, 0.6, 1.0), "column": (0.6, 4.0, 0.6),
+    "flat": (4.0, 3.0, 0.1), "drums": (1.6, 1.2, 1.4), "keys": (1.4, 1.0, 0.6), "person": (0.5, 1.75, 0.4),
+    "speaker": (0.7, 1.4, 0.6),
 }
+COLOURED = ("truss", "ring", "tower", "riser", "steps", "column", "flat", "speaker")
 FLOORS = ("black", "wood", "gloss", "concrete")
 WALLS = ("black", "curtain", "brick", "led")
-CONTENT = ("look", "slides", "off")
-DEFAULT = {"preset": "club", "width": 12.0, "depth": 8.0, "deck": 0.6, "floor": "gloss", "wall": "curtain", "haze": 0.6, "objects": []}
+CONTENT = ("look", "slides", "colour", "media", "off")
+# preset "" = never designed: the window starts it from a preset
+DEFAULT = {"preset": "", "width": 12.0, "depth": 8.0, "deck": 0.6, "floor": "gloss", "wall": "curtain", "haze": 0.6, "objects": []}
 
 
 def _num(v, lo, hi, d):
@@ -33,8 +38,12 @@ def clean_object(o):
            "x": _num(o.get("x"), -60, 60, 0.0), "y": _num(o.get("y"), 0, 30, 0.0), "z": _num(o.get("z"), -60, 60, 0.0),
            "w": _num(o.get("w"), 0.05, 60, w), "h": _num(o.get("h"), 0.05, 30, h), "d": _num(o.get("d"), 0.02, 60, d),
            "ry": _num(o.get("ry"), -360, 360, 0.0)}
+    if t in COLOURED or t in ("led", "screen"):
+        c = str(o.get("color") or "")
+        out["color"] = c if re.fullmatch(r"#[0-9a-fA-F]{6}", c) else None
     if t in ("led", "screen"):
         out["content"] = o.get("content") if o.get("content") in CONTENT else "look"
+        out["media"] = str(o.get("media"))[:40] if o.get("media") else None
     return out
 
 
@@ -46,7 +55,7 @@ def clean_stage(d):
         if o["id"] in seen:
             o["id"] = "s" + uuid.uuid4().hex[:7]
         seen.add(o["id"]); unique.append(o)
-    return {"preset": str(d.get("preset") or DEFAULT["preset"])[:24],
+    return {"preset": str(d.get("preset") or "")[:24],
             "width": _num(d.get("width"), 4, 60, DEFAULT["width"]), "depth": _num(d.get("depth"), 3, 40, DEFAULT["depth"]),
             "deck": _num(d.get("deck"), 0, 3, DEFAULT["deck"]),
             "floor": d.get("floor") if d.get("floor") in FLOORS else DEFAULT["floor"],

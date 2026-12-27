@@ -197,7 +197,10 @@ class Lights:
         c.pop("tl_follow", None)                   # from when the AI followed the band
         if c.get("tempo", {}).get("source") not in ("tap", "manual"):
             c["tempo"] = {"source": "manual", "bpm": float(c.get("tempo", {}).get("bpm") or 120.0)}
-        c["stage"] = clean_stage(c.get("stage"))
+        st = c.get("stage") or {}
+        if st.get("preset") == "club" and not st.get("objects"):
+            st = {**st, "preset": ""}              # the empty default saved before the designer: never designed
+        c["stage"] = clean_stage(st)
         if c.get("quantize") not in QUANTIZE:
             c["quantize"] = "bar"
 

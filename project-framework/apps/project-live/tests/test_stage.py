@@ -12,16 +12,18 @@ from conductor.modules.lights.stage import clean_stage  # noqa: E402
 
 def test_a_stage_from_the_window_is_cleaned():
     s = clean_stage({"width": 999, "depth": "x", "floor": "lava", "haze": -3, "objects": [
-        {"type": "led", "x": 1, "y": 2, "z": -3, "content": "slides"},
+        {"type": "led", "x": 1, "y": 2, "z": -3, "content": "slides", "color": "#ff0000", "media": "m1"},
         {"type": "led", "id": "dup"}, {"type": "truss", "id": "dup", "w": 0},
         {"type": "rocket"}, "not an object", {"type": "person", "x": 1e9}]})
     assert s["width"] == 60 and s["depth"] == 8.0 and s["floor"] == "gloss" and s["haze"] == 0
     types = [o["type"] for o in s["objects"]]
     assert types == ["led", "led", "truss", "person"]                       # unknown things are dropped
     assert s["objects"][0]["content"] == "slides" and s["objects"][1]["content"] == "look"
+    assert s["objects"][0]["color"] == "#ff0000" and s["objects"][0]["media"] == "m1" and s["objects"][1]["color"] is None
     assert len({o["id"] for o in s["objects"]}) == 4                         # ids stay unique
     assert s["objects"][2]["w"] == 0.05 and s["objects"][3]["x"] == 60      # sizes and places are clamped
-    assert clean_stage(None)["objects"] == []
+    assert clean_stage(None)["objects"] == [] and clean_stage(None)["preset"] == ""          # never designed
+    assert clean_stage({"objects": [{"type": "riser", "color": "red; x"}]})["objects"][0]["color"] is None
 
 
 def test_the_stage_and_fixture_positions_are_saved_with_the_show(tmp_path, monkeypatch):
@@ -40,3 +42,14 @@ def test_the_stage_and_fixture_positions_are_saved_with_the_show(tmp_path, monke
     assert next(f for f in L.cfg["fixtures"] if f["id"] == fid)["pos"] is None
     st = L.state()["stage"]
     assert st["preset"] == "arena" and st["width"] == 16 and st["objects"][0]["type"] == "truss"
+
+
+def test_an_empty_stage_from_before_the_designer_counts_as_never_designed(tmp_path, monkeypatch):
+    import json
+    monkeypatch.setattr(songlib, "SONG_DIR", tmp_path / "songs")
+    monkeypatch.setattr(songlib, "REF_DIR", tmp_path / "refs")
+    monkeypatch.setattr(songlib, "base", lambda: tmp_path)
+    (tmp_path / "lighting.json").write_text(json.dumps({"version": 2, "fixtures": [], "stage": {"preset": "club", "objects": []}}))
+    assert Lights(Show()).state()["stage"]["preset"] == ""            # the window builds a real stage for it
+    (tmp_path / "lighting.json").write_text(json.dumps({"version": 2, "fixtures": [], "stage": {"preset": "club", "objects": [{"type": "truss"}]}}))
+    assert Lights(Show()).state()["stage"]["preset"] == "club"        # a designed stage is left alone
