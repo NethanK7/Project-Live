@@ -2,7 +2,7 @@
 //   end stage     the audience on one side (most concerts)       proscenium  a theatre's framed stage, curtains
 //   thrust        the stage reaches into the audience             in the round  audience all around
 //   T-stage       a catwalk to a B-stage in the crowd             festival     a roof, towers, a full LED wall
-//   arena · club / DJ · worship · TV studio · conference
+//   arena · club / DJ · worship · TV studio · conference · traverse / runway · black box · amphitheatre · pub stage
 // Metres: x across (0 = centre), y up from the floor, z toward the audience (0 = middle of the deck).
 export type ObjType = 'truss' | 'ring' | 'tower' | 'led' | 'screen' | 'riser' | 'steps' | 'column' | 'flat' | 'drums' | 'keys' | 'piano'
   | 'amp' | 'guitar' | 'mic' | 'wedge' | 'dj' | 'speaker' | 'person';
@@ -81,6 +81,21 @@ export const PRESETS: Record<string, { title: string; hint: string; make: () => 
   studio: { title: 'TV studio', hint: 'A low set, a lit backdrop, columns, studio floor', make: () => ({ preset: 'studio', shape: 'round', width: 9, depth: 9, deck: 0.3, floor: 'gloss', wall: 'led', haze: 0.2, objects: [
     obj('truss', 0, 6, 3, { w: 12 }), obj('truss', 0, 6, 0, { w: 12 }), obj('truss', 0, 6, -3, { w: 12 }),
     obj('column', -4, 0.3, -2.5, { h: 3.5 }), obj('column', 4, 0.3, -2.5, { h: 3.5 }), obj('keys', -1.4, 0.3, -0.4), obj('mic', 0.8, 0.3, 0.8, { ry: 180 })] }) },
+  traverse: { title: 'Traverse / runway', hint: 'A long catwalk, audience on both sides, screens at each end', make: () => ({ preset: 'traverse', shape: 'end', width: 4, depth: 24, deck: 0.8, floor: 'gloss', wall: 'black', haze: 0.6, objects: [
+    obj('truss', -2.6, 6, 0, { w: 24, ry: 90, name: 'Runway truss left' }), obj('truss', 2.6, 6, 0, { w: 24, ry: 90, name: 'Runway truss right' }),
+    obj('led', 0, 1.6, -12.4, { w: 6, h: 3.4, name: 'End screen' }), obj('led', 0, 1.6, 12.4, { w: 6, h: 3.4, ry: 180, name: 'Far screen' }),
+    ...pa(5, -11, 1.6)] }) },
+  blackbox: { title: 'Black box', hint: 'A bare studio: floor-level playing space under a pipe grid', make: () => ({ preset: 'blackbox', shape: 'end', width: 10, depth: 10, deck: 0, floor: 'blackdeck', wall: 'black', haze: 0.3, objects: [
+    ...[-4, -2, 0, 2, 4].map((z, i) => obj('truss', 0, 5, z, { w: 12, name: `Pipe ${i + 1}` })),
+    obj('keys', -2, 0, -1), obj('mic', 0.5, 0, 1, { ry: 180 }), obj('guitar', 2, 0, -1.5)] }) },
+  amphitheatre: { title: 'Amphitheatre', hint: 'An outdoor shell: a curved acoustic shell around a wood stage', make: () => ({ preset: 'amphitheatre', shape: 'end', width: 15, depth: 10, deck: 1.2, floor: 'wood', wall: 'black', haze: 0.25, objects: [
+    ...Array.from({ length: 7 }, (_, i) => { const a = (i - 3) * 0.33; return obj('flat', Math.sin(a) * 9, 1.2, -Math.cos(a) * 9 + 4, { w: 3.1, h: 8 - Math.abs(i - 3) * 0.7, ry: -a * 180 / Math.PI, color: '#cfc6b4', name: `Shell ${i + 1}` }); }),
+    obj('truss', 0, 8, 2.5, { w: 14 }), obj('truss', 0, 8.5, -1.5, { w: 12 }),
+    obj('screen', -10, 2.5, 4, { w: 4, h: 2.25, ry: 30, content: 'slides', name: 'IMAG left' }), obj('screen', 10, 2.5, 4, { w: 4, h: 2.25, ry: -30, content: 'slides', name: 'IMAG right' }),
+    ...band(1.2, 10, { piano: true })] }) },
+  pub: { title: 'Pub stage', hint: 'A small low stage in a bar: one truss, a tight backline', make: () => ({ preset: 'pub', shape: 'end', width: 5, depth: 3.5, deck: 0.4, floor: 'wood', wall: 'brick', haze: 0.2, objects: [
+    obj('truss', 0, 3, 1.2, { w: 5 }), obj('drums', 0, 0.4, -1, { w: 1.4 }), obj('amp', -1.7, 0.4, -1.1), obj('amp', 1.7, 0.4, -1.1, { color: '#1a1d26', name: 'Bass amp' }),
+    obj('mic', 0, 0.4, 1.1, { ry: 180 }), obj('wedge', 0, 0.4, 1.6, { ry: 180 }), ...pa(3.2, 1.5, 1.2)] }) },
   conference: { title: 'Conference', hint: 'A lectern stage with two screens', make: () => ({ preset: 'conference', shape: 'end', width: 10, depth: 4, deck: 0.6, floor: 'rubber', wall: 'black', haze: 0.1, objects: [
     obj('truss', 0, 5, 2.4, { w: 12 }), obj('screen', -3.4, 1.6, -1.8, { w: 3.6, h: 2, content: 'slides', name: 'Screen left' }), obj('screen', 3.4, 1.6, -1.8, { w: 3.6, h: 2, content: 'slides', name: 'Screen right' }),
     obj('flat', 0, 0.6, -1.9, { w: 3, h: 2.6, color: '#0e2a5a', name: 'Backdrop' }), obj('mic', 0, 0.6, 0.8, { ry: 180, name: 'Lectern mic' })] }) },

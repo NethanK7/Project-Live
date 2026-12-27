@@ -3,24 +3,26 @@
 // Everything loads in the background; surfaces show a plain colour until their scan arrives.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 
 const BASE = '/ui/assets3d/';
 const loader = new THREE.TextureLoader();
-const images = new Map<string, THREE.Texture>();
+const images = new Map<string, { t: THREE.Texture; clones: THREE.Texture[] }>();
 
 function load(file: string, color: boolean) {
-  let t = images.get(file);
-  if (!t) {
-    t = loader.load(BASE + 'tex/' + file);
+  let e = images.get(file);
+  if (!e) {
+    const clones: THREE.Texture[] = [];
+    const t = loader.load(BASE + 'tex/' + file, img => { for (const c of clones) { c.image = img.image; c.needsUpdate = true; } });
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
     if (color) t.colorSpace = THREE.SRGBColorSpace;
-    images.set(file, t);
+    images.set(file, e = { t, clones });
   }
-  return t;
+  return e;
 }
-function repeat(t: THREE.Texture, rx: number, ry: number) {
-  const c = t.clone(); c.repeat.set(rx, ry); c.needsUpdate = true;   // a clone shares the picture: only the tiling differs
+function repeat(e: { t: THREE.Texture; clones: THREE.Texture[] }, rx: number, ry: number) {
+  const c = e.t.clone(); c.repeat.set(rx, ry);           // a clone shares the picture: only the tiling differs
+  if (!e.t.image) { c.version = 0; e.clones.push(c); }      // clone() marks it for upload: wait for the picture instead
   return c;
 }
 export type Scan = 'wood' | 'blackdeck' | 'concrete' | 'rubber' | 'brick' | 'plaster' | 'leather' | 'metal';
@@ -36,7 +38,7 @@ export function scanned(name: Scan, rx = 1, ry = rx) {
 /** The theatre HDRI as image-based light: soft ambient light and real reflections on every material. */
 export function environment(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
   const pmrem = new THREE.PMREMGenerator(renderer);
-  new RGBELoader().load(BASE + 'theater_02_1k.hdr', hdr => {
+  new HDRLoader().load(BASE + 'theater_02_1k.hdr', hdr => {
     scene.environment = pmrem.fromEquirectangular(hdr).texture;
     hdr.dispose(); pmrem.dispose();
   });

@@ -51,7 +51,8 @@ function inside(pts: THREE.Vector2[], x: number, y: number) {
 }
 
 /** Where a fixture hangs when it has not been placed yet: across the top truss, by its plot position. */
-export function defaultPos(f: { x: number; y: number }, st: Stage): [number, number, number] {
+export function defaultPos(f: { x: number; y: number; model?: string }, st: Stage): [number, number, number] {
+  if (f.model && FLOOR_MODELS.has(f.model)) return [(f.x - 0.5) * st.width * 0.8, st.deck, f.model === 'cyc' ? -st.depth / 2 + 0.4 : st.depth / 2 - 0.6];
   const top = Math.max(st.deck + 4.5, ...st.objects.filter(o => o.type === 'truss').map(o => o.y));
   return [(f.x - 0.5) * st.width * 0.9, top - 0.35, -st.depth / 2 + 0.8 + f.y * (st.depth - 1.6)];
 }
@@ -91,13 +92,19 @@ function glowTexture() {
 }
 
 type Lamp = { f: Fix; root: THREE.Group; head: THREE.Object3D; body: THREE.Mesh[]; beams: THREE.Mesh[]; spot?: THREE.SpotLight; point?: THREE.PointLight;
-  lenses: THREE.Sprite[]; panel?: THREE.Mesh; fan?: THREE.Group; power: number; warm: boolean; cur: Live };
+  lenses: THREE.Sprite[]; panel?: THREE.Mesh; fan?: THREE.Group; power: number; warm: boolean; cur: Live;
+  glow?: THREE.MeshBasicMaterial; sparks?: THREE.Points; plume?: boolean };
 // How each kind of fixture throws light: cone half-angle (rad), beam brightness, real light (cd at full)
 const MODEL: Record<string, { angle: number; beam: number; light: number }> = {
   par: { angle: 0.28, beam: 0.75, light: 380 }, wash: { angle: 0.17, beam: 1.0, light: 520 }, spot: { angle: 0.085, beam: 1.4, light: 600 },
   beam: { angle: 0.022, beam: 3.2, light: 160 }, bar: { angle: 0.16, beam: 0.55, light: 300 }, fresnel: { angle: 0.4, beam: 0.6, light: 420 },
   laser: { angle: 0, beam: 2.6, light: 0 }, blinder: { angle: 0, beam: 0, light: 0 }, strobe: { angle: 0, beam: 0, light: 0 }, fx: { angle: 0, beam: 0, light: 0 },
+  hybrid: { angle: 0.05, beam: 1.9, light: 560 }, profile: { angle: 0.16, beam: 0.9, light: 520 }, cyc: { angle: 0.62, beam: 0.3, light: 320 },
+  sunstrip: { angle: 0.45, beam: 0.22, light: 300 }, follow: { angle: 0.055, beam: 1.2, light: 900 }, co2: { angle: 0.13, beam: 1.6, light: 0 },
+  tube: { angle: 0, beam: 0, light: 0 }, matrix: { angle: 0, beam: 0, light: 0 }, spark: { angle: 0, beam: 0, light: 0 },
 };
+/** Fixtures that stand on the floor (and point up) rather than hang from a truss. */
+export const FLOOR_MODELS = new Set(['co2', 'spark', 'cyc']);
 type Led = { o: StageObj; mesh: THREE.Mesh; canvas: HTMLCanvasElement; small: HTMLCanvasElement; tex: THREE.CanvasTexture; screen: boolean };
 
 export class Rig3D {
@@ -315,12 +322,16 @@ export class Rig3D {
       const part = (g: THREE.BufferGeometry, at: [number, number, number], on: THREE.Object3D = head, keep = true) => { const m = new THREE.Mesh(g, mat); m.position.set(...at); on.add(m); if (keep) body.push(m); return m; };
       const lensAt: [number, number, number][] = [];
       let lensSize = 0.6, beamFrom = -0.2;
-      if (model === 'wash' || model === 'spot' || model === 'beam') {               // moving heads: base, yoke, head
+      let glow: THREE.MeshBasicMaterial | undefined, sparks: THREE.Points | undefined;
+      const floor = FLOOR_MODELS.has(model);
+      if (floor) clamp.visible = false;
+      if (model === 'wash' || model === 'spot' || model === 'beam' || model === 'hybrid') {               // moving heads: base, yoke, head
         part(new THREE.BoxGeometry(0.42, 0.16, 0.32), [0, 0.1, 0], root);
         part(new THREE.BoxGeometry(0.4, 0.06, 0.12), [0, 0.03, 0]); part(new THREE.BoxGeometry(0.04, 0.34, 0.1), [-0.19, -0.12, 0]); part(new THREE.BoxGeometry(0.04, 0.34, 0.1), [0.19, -0.12, 0]);
         if (model === 'wash') { part(new THREE.CylinderGeometry(0.16, 0.13, 0.36, 28), [0, -0.24, 0]); beamFrom = -0.43; lensSize = 0.55; }
         if (model === 'spot') { part(new THREE.CylinderGeometry(0.12, 0.1, 0.52, 24), [0, -0.3, 0]); beamFrom = -0.57; lensSize = 0.4; }
         if (model === 'beam') { part(new THREE.CylinderGeometry(0.1, 0.07, 0.4, 24), [0, -0.24, 0]); beamFrom = -0.45; lensSize = 0.3; }
+        if (model === 'hybrid') { part(new THREE.CylinderGeometry(0.13, 0.09, 0.46, 24), [0, -0.27, 0]); beamFrom = -0.51; lensSize = 0.35; }
         lensAt.push([0, beamFrom, 0]);
       } else if (model === 'bar') {                                                // an LED batten: 8 cells in a row
         part(new THREE.BoxGeometry(1.0, 0.08, 0.1), [0, -0.04, 0]);
@@ -337,6 +348,36 @@ export class Rig3D {
         for (const [x, z, ry] of [[0.15, 0, 0], [-0.15, 0, 0]] as const) { const d = part(new THREE.BoxGeometry(0.01, 0.2, 0.18), [x, -0.36, z]); d.rotation.z = Math.sign(x) * 0.35 + ry; }
         if (!f.rot) head.rotation.x = f.y > 0.5 ? 0.45 : -0.45;
         beamFrom = -0.3; lensAt.push([0, beamFrom, 0]); lensSize = 0.65;
+      } else if (model === 'profile' || model === 'follow') {                     // a profile spot / a followspot: a long barrel
+        const L = model === 'follow' ? 0.75 : 0.5;
+        part(new THREE.BoxGeometry(0.22, 0.24, 0.24), [0, -0.12, 0]);
+        part(new THREE.CylinderGeometry(0.075, 0.09, L, 20), [0, -0.24 - L / 2, 0]);
+        if (!f.rot) head.rotation.x = f.y > 0.5 ? 0.55 : -0.55;
+        beamFrom = -0.24 - L; lensAt.push([0, beamFrom, 0]); lensSize = 0.4;
+      } else if (model === 'cyc') {                                                // a cyc flood on the floor, washing up the back wall
+        part(new THREE.BoxGeometry(0.42, 0.18, 0.28), [0, 0.12, 0]);
+        head.rotation.x = Math.PI * 0.86; beamFrom = -0.05; lensAt.push([0, beamFrom, 0]); lensSize = 0.6;
+      } else if (model === 'tube') {                                               // a pixel tube hanging down, glowing along its length
+        glow = new THREE.MeshBasicMaterial({ color: 0x000000, toneMapped: false });
+        const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.0, 16), glow); tube.position.y = -0.55; head.add(tube);
+        part(new THREE.CylinderGeometry(0.03, 0.03, 0.05, 12), [0, -0.03, 0]); part(new THREE.CylinderGeometry(0.03, 0.03, 0.05, 12), [0, -1.07, 0]);
+      } else if (model === 'matrix') {                                             // a 5×5 matrix of tungsten-style cells
+        part(new THREE.BoxGeometry(0.55, 0.55, 0.12), [0, -0.3, 0]);
+        for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) lensAt.push([-0.22 + c * 0.11, -0.08 - r * 0.11, 0.065]);
+        lensSize = 0.16; if (!f.rot) head.rotation.x = 1.15;
+      } else if (model === 'sunstrip') {                                           // ten warm lamps in a row
+        part(new THREE.BoxGeometry(1.0, 0.1, 0.12), [0, -0.05, 0]);
+        for (let c = 0; c < 10; c++) lensAt.push([-0.45 + c * 0.1, -0.1, 0]);
+        lensSize = 0.16; beamFrom = -0.1;
+      } else if (model === 'co2') {                                                // a CO2 jet: a plume straight up
+        part(new THREE.CylinderGeometry(0.09, 0.11, 0.3, 16), [0, 0.15, 0], head); part(new THREE.CylinderGeometry(0.025, 0.04, 0.12, 12), [0, 0.36, 0], head);
+      } else if (model === 'spark') {                                              // a cold-spark machine: a fountain of sparks
+        part(new THREE.BoxGeometry(0.32, 0.22, 0.32), [0, 0.11, 0], head);
+        const n = 420, geo = new THREE.BufferGeometry(), seeds = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) seeds.set([Math.random(), (Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 0.5], i * 3);
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(n * 3), 3)); geo.userData.seeds = seeds;
+        sparks = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffc46a, size: 0.035, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+        sparks.position.y = 0.22; sparks.frustumCulled = false; head.add(sparks);
       } else if (model === 'laser') {
         part(new THREE.BoxGeometry(0.24, 0.12, 0.3), [0, -0.06, 0]); lensAt.push([0, -0.12, 0.12]); lensSize = 0.25;
         if (!f.rot) head.rotation.x = 1.35;                                         // lasers fire out over the crowd
@@ -365,6 +406,10 @@ export class Rig3D {
         point = new THREE.PointLight(0xffffff, 0, 18, 1.6); point.position.set(0, -0.1, 0.5); head.add(point);
       } else if (model === 'blinder') {
         point = new THREE.PointLight(0xffb060, 0, 22, 1.5); point.position.set(0, -0.12, 0.6); head.add(point);
+      } else if (model === 'co2') {
+        const c = cone(M.angle, [0, 0.42, 0]); c.rotation.x = Math.PI;              // the plume rises
+      } else if (model === 'matrix') {
+        point = new THREE.PointLight(0xffb060, 0, 20, 1.5); point.position.set(0, -0.3, 0.6); head.add(point);
       } else if (model === 'laser') {
         fan = new THREE.Group(); fan.position.set(0, -0.12, 0.15); head.add(fan);
         for (let b = 0; b < 11; b++) { const c = cone(0.0035, [0, 0, 0], fan); c.rotation.z = (b - 5) * 0.09; }
@@ -383,7 +428,8 @@ export class Rig3D {
       const hit = new THREE.Mesh(new THREE.BoxGeometry(model === 'bar' ? 1.05 : 0.6, 0.8, 0.6), new THREE.MeshBasicMaterial({ visible: false }));
       hit.position.y = -0.1; hit.userData = { kind: 'fixture', id: f.id }; root.add(hit); this.hitboxes.push(hit);
       this.rigGroup.add(root);
-      this.lamps.push({ f, root, head, body, beams, spot, point, lenses, panel, fan, power: M.beam, warm: model === 'fresnel' || model === 'blinder',
+      this.lamps.push({ f, root, head, body, beams, spot, point, lenses, panel, fan, glow, sparks, plume: model === 'co2', power: M.beam,
+        warm: ['fresnel', 'blinder', 'matrix', 'sunstrip', 'profile'].includes(model),
         cur: old.get(f.id) || { r: 0, g: 0, b: 0, o: 0, pan: 0.5, tilt: 0.5 } });
     });
     this.select(this.picked);
@@ -443,9 +489,19 @@ export class Rig3D {
       if (l.f.kind === 'mover') l.head.rotation.set(-(1 - c.tilt) * 1.25, 0, (c.pan - 0.5) * 1.4, 'ZXY');
       for (const s of l.lenses) { s.material.color.copy(col).lerp(white, 0.35).multiplyScalar(o); s.material.opacity = Math.min(1, o * 1.4); }
       if (l.fan) l.fan.rotation.y = Math.sin(t * 1.3 + k) * 0.6;   // the laser fan sweeps
+      if (l.glow) l.glow.color.copy(col).multiplyScalar(0.05 + o * 2.4);
+      if (l.sparks) {                                                    // each spark flies up and falls back, again and again
+        const pos = l.sparks.geometry.attributes.position as THREE.BufferAttribute, sd = l.sparks.geometry.userData.seeds as Float32Array;
+        for (let i = 0; i < pos.count; i++) {
+          const ph = (t * 0.9 + sd[i * 3]) % 1, h = 4.2 * ph * (1.25 - ph);
+          pos.setXYZ(i, sd[i * 3 + 1] * ph * 1.6, h, sd[i * 3 + 2] * ph * 1.6);
+        }
+        pos.needsUpdate = true; (l.sparks.material as THREE.PointsMaterial).opacity = Math.min(1, o * 1.5);
+      }
       for (const b of l.beams) {
         const m = b.material as THREE.ShaderMaterial;
         m.uniforms.color.value.copy(col); m.uniforms.intensity.value = o * l.power;
+        if (l.plume) { b.scale.set(6 * (0.8 + 0.2 * Math.sin(t * 9)), 6, 6 * (0.8 + 0.2 * Math.sin(t * 9))); b.visible = o > 0.02; continue; }
         b.getWorldPosition(p); d.set(0, -1, 0).applyQuaternion(b.getWorldQuaternion(q));
         const floorY = this.onDeck(p.x, p.z) ? this.stage.deck : 0;
         const len = d.y < -0.05 ? Math.min(40, (p.y - floorY) / -d.y) : 40;
