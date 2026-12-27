@@ -143,7 +143,7 @@ export class Rig3D {
     environment(this.renderer, this.scene);       // the scanned theatre: ambient light and reflections
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.7, 0.5, 0.62);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.65, 0.5, 0.85);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.setStage(this.stage);
@@ -155,12 +155,17 @@ export class Rig3D {
     this.houseLevel = v;
     this.house.visible = v > 0.001;
     const [hemi, key, fill] = this.house.children as [THREE.HemisphereLight, THREE.DirectionalLight, THREE.DirectionalLight];
-    const sun = v * v;                                              // gentle low end, blazing sun at full
-    hemi.intensity = 3.2 * v + 7.0 * sun;
-    key.intensity = 4.5 * v + 14.0 * sun;
-    fill.intensity = 2.0 * v + 5.0 * sun;
-    this.renderer.toneMappingExposure = 1.1 + 0.45 * v;
-    this.scene.environmentIntensity = v > 0.001 ? 0.06 + 1.1 * v : 0; // 0 = pitch black; scanned room lights up with house lights
+    const sun = v * v;                                              // bright daylight at full without blowing out instruments
+    hemi.intensity = 1.4 * v + 1.8 * sun;
+    key.intensity = 2.2 * v + 3.2 * sun;
+    fill.intensity = 0.9 * v + 1.1 * sun;
+    this.renderer.toneMappingExposure = 1.05 + 0.1 * v;
+    this.scene.environmentIntensity = v > 0.001 ? 0.06 + 0.85 * v : 0; // 0 = pitch black; scanned room lights up with house lights
+    if (this.bloom) {
+      // keep stage-light bloom in the dark, raise threshold in daylight so drums/guitar/floor don't glow
+      this.bloom.threshold = 0.85 + 0.85 * v;
+      this.bloom.strength = 0.65 * (1 - 0.75 * v);
+    }
     this.applyHouseEnv();
   }
   private applyHouseEnv() {
