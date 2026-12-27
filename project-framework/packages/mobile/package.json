@@ -1,0 +1,12 @@
+{
+  "name": "@project-framework/mobile",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "iOS, Android (Capacitor) and PWA mobile kit for Project Framework apps.",
+  "main": "./bridge.js",
+  "exports": {
+    ".": "./bridge.js",
+    "./mobile.css": "./mobile.css"
+  },
+  "files": ["bridge.js", "mobile.css", "README.md"]
+}

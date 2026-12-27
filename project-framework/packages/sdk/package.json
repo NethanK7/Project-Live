@@ -1,0 +1,15 @@
+{
+  "name": "@project-framework/sdk",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Universal WebSocket client SDK for Project Framework apps (Web, Desktop, iOS, Android, Node).",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "files": ["index.js", "index.d.ts"]
+}

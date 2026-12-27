@@ -1,0 +1,31 @@
+/* @project-framework/mobile — Safe-area, touch-target, and responsive layout helpers for iOS & Android. */
+:root {
+  --pf-safe-top: env(safe-area-inset-top, 0px);
+  --pf-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --pf-safe-left: env(safe-area-inset-left, 0px);
+  --pf-safe-right: env(safe-area-inset-right, 0px);
+  --pf-touch-min: 44px;
+}
+
+html.pf-mobile,
+html.pf-mobile body {
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.pf-safe-top { padding-top: var(--pf-safe-top); }
+.pf-safe-bottom { padding-bottom: var(--pf-safe-bottom); }
+
+.pf-touch {
+  min-height: var(--pf-touch-min);
+  min-width: var(--pf-touch-min);
+}
+
+@media (max-width: 768px) {
+  .pf-mobile-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+}
