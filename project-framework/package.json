@@ -1,0 +1,11 @@
+{
+  "name": "project-framework-workspace",
+  "private": true,
+  "description": "The window side of Project Framework and its apps, as one npm workspace (the Python side is the uv workspace in pyproject.toml).",
+  "workspaces": ["packages/ui", "apps/project-live/web"],
+  "scripts": {
+    "build": "npm run build -w apps/project-live/web",
+    "dev": "npm run dev -w apps/project-live/web",
+    "check": "npm run check -w apps/project-live/web"
+  }
+}

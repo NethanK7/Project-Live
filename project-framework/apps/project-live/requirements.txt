@@ -6,7 +6,5 @@ scipy
 librosa
 soundfile
 sounddevice
-faster-whisper
-rapidfuzz
 matplotlib
 pytest
