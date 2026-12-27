@@ -9,7 +9,19 @@
   const song = $derived(app.song((play.song as string) || (live.S.live?.song as string))?.title || 'No song');
   const beat = $derived(live.lights.beat ?? 0);
   const bpm = $derived(Math.round(live.lights.bpm ?? G().bpm));
+
+  function keys(e: KeyboardEvent) {
+    if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement)?.closest?.('input, textarea, select, [contenteditable]')) return;
+    const k = e.key.toLowerCase();
+    if (k === 'v') { ui.fly = !ui.fly; return; }
+    if (ui.fly) return;
+    if (k === 't') send('light_tap', {});
+    else if (k === 'b') send('light_set', { key: 'blackout', value: !G().blackout });
+    else if (k === 'm') send('light_set', { key: 'listen', value: G().listen === false });
+  }
 </script>
+
+<svelte:window onkeydown={keys} />
 
 <div class="pf-bar top">
   <div class="pf-now"><b>{song}</b>
@@ -18,19 +30,19 @@
   </div>
   <span class="grow"></span>
   <RoomLights />
-  <Button size="sm" active={ui.fly} title="Free camera: fly anywhere (V)" onclick={() => (ui.fly = !ui.fly)}>✈ Fly</Button>
+  <Button size="sm" active={ui.fly} title="Free camera: fly anywhere (V)" onclick={() => (ui.fly = !ui.fly)}>Fly</Button>
   <Segmented size="xs" label="Camera" value={ui.camera} onchange={v => (ui.camera = v)}
     options={[['front', 'Front'], ['wide', 'House'], ['foh', 'FOH'], ['side', 'Side'], ['top', 'Top'], ['stage', 'Band']]} />
 </div>
 <div class="pf-bar bottom">
   <Knob size={34} label="Wild" value={G().reactive} reset={0.5} color="var(--purple)" onchange={(v) => send('light_set', { key: 'reactive', value: v })} />
   <Knob size={34} label="Master" value={G().master} reset={1} color="var(--text)" onchange={(v) => send('light_set', { key: 'master', value: v })} />
-  <Button size="sm" variant={G().listen === false ? 'danger' : 'default'} title="Kill switch for live mic / beat detection so room noise stops triggering the lights" onclick={() => send('light_set', { key: 'listen', value: G().listen === false })}>{G().listen === false ? 'Beat muted' : 'Beat mic'}</Button>
+  <Button size="sm" variant={G().listen === false ? 'danger' : 'default'} title="Kill switch for live mic / beat detection (M)" onclick={() => send('light_set', { key: 'listen', value: G().listen === false })}>{G().listen === false ? 'Beat muted' : 'Beat mic'}</Button>
   <span class="grow"></span>
   <Button size="sm" icon="edit" title="Plan the stage: parts, LED walls, where every fixture hangs" onclick={() => (ui.tab = 'stage')}>Design stage</Button>
   <Segmented size="xs" label="Render quality" value={ui.quality} onchange={v => (ui.quality = v)} options={[['high', 'High'], ['medium', 'Medium'], ['low', 'Low']]} />
   <Button size="sm" variant={isAllOff() ? 'danger' : 'default'} title="Turn off all lights (stage fixtures and room lights)" onclick={toggleAllOff}>{isAllOff() ? 'Lights on' : 'All off'}</Button>
-  <Button size="sm" variant={G().blackout ? 'danger' : 'default'} onclick={() => send('light_set', { key: 'blackout', value: !G().blackout })}>{G().blackout ? 'Blackout on' : 'Blackout'}</Button>
+  <Button size="sm" variant={G().blackout ? 'danger' : 'default'} title="Blackout stage fixtures (B)" onclick={() => send('light_set', { key: 'blackout', value: !G().blackout })}>{G().blackout ? 'Blackout on' : 'Blackout'}</Button>
   <Button size="sm" title="Hit every light (at most 3 a second)" onclick={() => send('light_set', { key: 'flash', value: true })}>Flash</Button>
   <button type="button" class="tap" title="Tap on the beat (T)" onclick={() => send('light_tap', {})}>
     <span class="dots">{#each [0, 1, 2, 3] as k (k)}<i class={{ on: Math.floor(beat) % 4 === k && beat % 1 < 0.35 }}></i>{/each}</span><b>{bpm}</b><small>BPM</small>

@@ -55,7 +55,7 @@
 </div>
 
 <style>
-  .show { display: grid; grid-template-columns: 220px minmax(0, 1fr) 300px; height: 100%; min-height: 0; }
+  .show { display: grid; grid-template-columns: clamp(170px, 18vw, 224px) minmax(0, 1fr) clamp(230px, 24vw, 300px); height: 100%; min-height: 0; }
   .pf-left, .right { min-height: 0; overflow: auto; background: var(--surface); }
   .pf-left { border-right: 1px solid var(--line); }
   .right { border-left: 1px solid var(--line); }
