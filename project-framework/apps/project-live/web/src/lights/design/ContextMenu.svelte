@@ -2,7 +2,17 @@
 <script lang="ts">
   let { x, y, items, onclose }: { x: number; y: number; items: ([string, () => void, string?] | null)[]; onclose: () => void } = $props();
   let menu = $state<HTMLDivElement>();
-  $effect(() => { menu?.querySelector('button')?.focus(); });
+  let pos = $state<{ x: number; y: number }>({ x: 0, y: 0 });
+  $effect(() => {
+    pos = { x, y };
+    if (!menu) return;
+    menu.querySelector('button')?.focus();
+    const p = menu.offsetParent as HTMLElement | null;
+    if (!p) return;
+    const maxX = Math.max(8, p.clientWidth - menu.offsetWidth - 8);
+    const maxY = Math.max(8, p.clientHeight - menu.offsetHeight - 8);
+    pos = { x: Math.min(Math.max(8, x), maxX), y: Math.min(Math.max(8, y), maxY) };
+  });
   function key(e: KeyboardEvent) {
     const all = [...menu!.querySelectorAll('button')], i = all.indexOf(document.activeElement as HTMLButtonElement);
     if (e.key === 'Escape') onclose();
@@ -10,7 +20,7 @@
   }
 </script>
 <svelte:window onpointerdown={e => { if (!menu?.contains(e.target as Node)) onclose(); }} />
-<div class="menu" role="menu" tabindex="-1" bind:this={menu} style="left:{x}px;top:{y}px" onkeydown={key}>
+<div class="menu" role="menu" tabindex="-1" bind:this={menu} style="left:{pos.x}px;top:{pos.y}px" onkeydown={key}>
   {#each items as it, i (i)}
     {#if it}<button type="button" role="menuitem" onclick={() => { it[1](); onclose(); }}><span>{it[0]}</span>{#if it[2]}<kbd>{it[2]}</kbd>{/if}</button>
     {:else}<hr />{/if}

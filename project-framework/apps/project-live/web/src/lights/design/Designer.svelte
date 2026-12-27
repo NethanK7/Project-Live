@@ -109,9 +109,10 @@
   function applyRig(r: Rig) {
     const before = $state.snapshot(stage);
     if (r.objects.length) send('light_stage', { stage: { ...stage, objects: [...stage.objects, ...r.objects] } });
-    const last = patchAt(r.fixtures, r.group);
-    if (r.objects.length) undo[undo.length - 1].stage = before;       // one step takes back the structure and its lights
-    ui.design = { kind: 'fixture', id: last };
+    const last = r.fixtures.length ? patchAt(r.fixtures, r.group) : null;
+    if (r.objects.length && last !== null) undo[undo.length - 1].stage = before;       // one step takes back the structure and its lights
+    if (r.fixtures.length && main) send('light_cues_fill', { list: main.id });         // new combo lights join existing looks right away
+    if (last !== null) ui.design = { kind: 'fixture', id: last };
   }
   let hangType = $state('zoomwash'), hangCount = $state(6);
   function hangOn(t: StageObj) {
@@ -248,7 +249,7 @@
   }
 
   function keys(e: KeyboardEvent) {
-    if ((e.target as HTMLElement).closest('input, textarea, select, [contenteditable]')) return;
+    if ((e.target as HTMLElement).closest?.('input, textarea, select, [contenteditable]')) return;
     const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
     if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) back(redo, undo); else back(undo, redo); }
     else if (mod && k === 'a') { e.preventDefault(); const all = [...stage.objects.filter(o => !(o as any).hidden).map(o => ({ kind: 'object' as const, id: o.id })), ...G().fixtures.map(f => ({ kind: 'fixture' as const, id: f.id }))]; ui.design = all[0] ?? null; ui.more = all.slice(1); }
@@ -270,9 +271,9 @@
   const SECTIONS: [string, ObjType[]][] = [['Structure', ['truss', 'ring', 'tower', 'riser', 'steps', 'column', 'flat']], ['Video', ['led', 'screen']],
     ['Band & DJ', ['drums', 'amp', 'bassamp', 'acoustic', 'electric', 'lespaul', 'bass', 'keys', 'synth', 'piano', 'dj', 'mic', 'wedge', 'speaker']]];
   const GLYPH: Record<string, string> = { truss: '⊞', ring: '◯', tower: '▥', led: '▦', screen: '▭', riser: '▬', steps: '◢', column: '▮', flat: '▯', drums: '◎', keys: '▤',
-    synth: '▥', piano: '♪', amp: '◫', bassamp: '◰', guitar: '♫', acoustic: '♬', electric: '⚡', lespaul: '♩', bass: '♭', mic: '⍑', wedge: '◺', dj: '◉', speaker: '◘', person: '⍑' };
-  const KIND: Record<string, [string, string]> = { mover: ['Moving heads', '◉'], par: ['Pars, bars & lasers', '●'], strobe: ['Strobes & blinders', '✦'], dimmer: ['Theatre lanterns', '◐'], fx: ['Effects', '☁'] };
-  const MODEL_ICON: Record<string, string> = { wash: '◉', spot: '◎', beam: '│', par: '●', bar: '▬', blinder: '◍', strobe: '✦', fresnel: '◐', laser: '⟋', fx: '☁' };
+    synth: '▥', piano: '♪', amp: '◫', bassamp: '◰', guitar: '♫', acoustic: '♬', electric: '◈', lespaul: '♩', bass: '♭', mic: '⍑', wedge: '◺', dj: '◉', speaker: '◘', person: '⍑' };
+  const KIND: Record<string, [string, string]> = { mover: ['Moving heads', '◉'], par: ['Pars, bars & lasers', '●'], strobe: ['Strobes & blinders', '✦'], dimmer: ['Theatre lanterns', '◐'], fx: ['Effects', '◌'] };
+  const MODEL_ICON: Record<string, string> = { wash: '◉', spot: '◎', beam: '│', par: '●', bar: '▬', blinder: '◍', strobe: '✦', fresnel: '◐', laser: '⟋', fx: '◌' };
   const fixtureTypes = $derived.by(() => {                // the fixture library, by kind (movers first)
     const by: Record<string, any[]> = {};
     for (const p of [...G().builtin, ...(G().profiles as any[])]) (by[p.kind] ||= []).push(p);
@@ -321,7 +322,7 @@
         <ul class="tree">
           <li class="head">Stage parts</li>
           {#each stage.objects as o (o.id)}<li class="obj"><button type="button" class={{ on: picks.some(p => p.id === o.id), dim: (o as any).hidden }}
-            onclick={e => { if (e.shiftKey || e.metaKey) { ui.more = [...ui.more, { kind: 'object', id: o.id }]; } else { ui.design = { kind: 'object', id: o.id }; ui.more = []; } }}><i>{GLYPH[o.type]}</i>{o.name}<small>{(o as any).locked ? '🔒' : NAMES[o.type]}</small></button>
+            onclick={e => { if (e.shiftKey || e.metaKey) { ui.more = [...ui.more, { kind: 'object', id: o.id }]; } else { ui.design = { kind: 'object', id: o.id }; ui.more = []; } }}><i>{GLYPH[o.type]}</i>{o.name}<small>{(o as any).locked ? 'Locked' : NAMES[o.type]}</small></button>
             <button type="button" class="eye" title={(o as any).hidden ? 'Show' : 'Hide'} aria-label={(o as any).hidden ? `Show ${o.name}` : `Hide ${o.name}`}
               onclick={() => saveStage({ ...stage, objects: stage.objects.map(q => q.id === o.id ? { ...q, hidden: !(q as any).hidden } : q) })}>{(o as any).hidden ? '◌' : '◉'}</button></li>{/each}
           <li class="head">Fixtures</li>
@@ -338,7 +339,7 @@
       <div class="tools" role="toolbar" aria-label="Tools">{#each tools as [t, g, title] (t)}<button type="button" class={{ on: ui.gizmo === t }} {title} aria-label={title} aria-pressed={ui.gizmo === t} onclick={() => (ui.gizmo = t)}>{g}</button>{/each}</div>
       <div class="tools"><button type="button" title="Undo (⌘Z)" aria-label="Undo" disabled={!undo.length} onclick={() => back(undo, redo)}>↶</button><button type="button" title="Redo (⇧⌘Z)" aria-label="Redo" disabled={!redo.length} onclick={() => back(redo, undo)}>↷</button></div>
       <div class="tools"><button type="button" class={{ on: ui.grid }} title="Grid (1 m)" aria-label="Grid" aria-pressed={ui.grid} onclick={() => (ui.grid = !ui.grid)}>#</button><button type="button" class={{ on: ui.snapTruss }} title="Snap fixtures onto trusses" aria-label="Snap to trusses" aria-pressed={ui.snapTruss} onclick={() => (ui.snapTruss = !ui.snapTruss)}>⊓</button><button type="button" title="Focus the selection (F)" aria-label="Focus" disabled={!sel} onclick={() => view?.focus()}>◎</button></div>
-      <div class="tools"><button type="button" class={{ on: ui.fly }} title="Free camera: fly anywhere (V)" aria-label="Free camera" aria-pressed={ui.fly} onclick={() => (ui.fly = !ui.fly)}>✈</button></div>
+      <div class="tools"><button type="button" class={['fly-btn', { on: ui.fly }]} title="Free camera: fly anywhere (V)" aria-label="Free camera" aria-pressed={ui.fly} onclick={() => (ui.fly = !ui.fly)}>Fly</button></div>
       <RoomLights />
       <span class="grow"></span>
       <Segmented size="xs" label="Camera" value={ui.camera} onchange={v => (ui.camera = v)} options={[['front', 'Front'], ['foh', 'FOH'], ['side', 'Side'], ['top', 'Top'], ['stage', 'Band']]} />
@@ -439,8 +440,8 @@
           <li>Drag parts and fixtures from the <b>Library</b> onto the stage, or click to add them in the middle.</li>
           <li>Click anything to select it. <b>W</b> move · <b>E</b> rotate · <b>R</b> scale · <b>F</b> focus.</li>
           <li>Drag empty space to look around, scroll to zoom.</li>
-          <li><b>Room lights</b> (☀) light the whole space up, or take it dark to see only the show. Preview looks along the bottom.</li>
-          <li><b>✈ Fly</b> (V): a free camera. Drag to look, <b>W A S D</b> to move, E / Q up and down, Shift faster.</li>
+          <li><b>Room lights</b> light the whole space up, or take it dark to see only the show. Preview looks along the bottom.</li>
+          <li><b>Fly</b> (V): a free camera. Drag to look, <b>W A S D</b> to move, E / Q up and down, Shift faster.</li>
         </ul>
       </Panel>
     {/if}
@@ -494,6 +495,7 @@
   .pf-bar > .grow { pointer-events: none; min-width: 0; }
   .tools { display: flex; padding: 3px; gap: 2px; border-radius: 10px; background: rgba(20,20,24,.78); backdrop-filter: blur(14px); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08), 0 8px 24px rgba(0,0,0,.4); }
   .tools button { width: 30px; height: 28px; border: 0; border-radius: 7px; background: none; color: var(--text-2); font-size: 15px; cursor: pointer; }
+  .tools button.fly-btn { width: auto; padding: 0 9px; font-size: 11.5px; font-weight: 600; }
   .tools button:hover:not(:disabled) { background: rgba(255,255,255,.08); color: var(--text); }
   .tools button.on { background: var(--accent); color: #fff; }
   .tools button:disabled { opacity: .3; cursor: default; }

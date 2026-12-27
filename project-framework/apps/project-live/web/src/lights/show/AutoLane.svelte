@@ -105,7 +105,7 @@
   <div class="pf-side">
     <Select label="Automate" value={param} options={Object.entries(LABEL || {}).map(([k, l]) => [k, (lane.auto?.[k]?.length ? '● ' : '') + l] as [string, string])}
       onchange={v => (ui.autoParam = { ...ui.autoParam, [lane.id]: v })} />
-    <Segmented size="xs" label="Tool" value={tool} options={[['edit', 'Edit'], ['draw', '✎ Draw']]} onchange={v => (tool = v)} />
+    <Segmented size="xs" label="Tool" value={tool} options={[['edit', 'Edit'], ['draw', 'Draw']]} onchange={v => (tool = v)} />
     <div class="shapes" role="group" aria-label="Fill the section under the playhead with a shape">
       {#each SHAPES as [k, g, title] (k)}<button type="button" {title} aria-label={title} onclick={() => fill(k)}>{g}</button>{/each}
     </div>
