@@ -3,10 +3,8 @@ QLab, lighting desks... Off by default; turned on in Settings.
 
     /pl/next   /pl/prev   /pl/take   /pl/black
     /pl/clear/all|slide|media|props|messages
-    /pl/mode/manual|assist|auto
     /pl/slide <n>                 go to slide n (1-based) of the current song
     /pl/look/<Name>               lighting look, e.g. /pl/look/Warm
-    /pl/listen/start|stop
     /pl/message/show|hide
     /pl/timer/<id>/start|pause|reset
 """
@@ -69,8 +67,6 @@ def to_command(address, args, show):
         return {"type": "black"}
     if a == "clear" and len(p) > 2:
         return {"type": "clear", "layer": p[2]}
-    if a == "mode" and len(p) > 2:
-        return {"type": "mode", "value": p[2]}
     if a == "slide" and args and show.live["song"]:
         return {"type": "go", "song": show.live["song"], "slide": int(args[0]) - 1}
     if a == "look" and len(p) > 2:
@@ -84,8 +80,6 @@ def to_command(address, args, show):
             return {"type": "light_tap"}
         if p[2] in ("blackout", "flash"):
             return {"type": "light_set", "key": p[2], "value": bool(args[0]) if args else True}
-    if a == "listen" and len(p) > 2:
-        return {"type": "listen_start" if p[2] == "start" else "audio_stop"}
     if a == "message" and len(p) > 2:
         return {"type": "message", "on": p[2] == "show"}
     if a == "timer" and len(p) > 3:
@@ -100,7 +94,7 @@ class OscServer:
         self.port = None
 
     def apply(self, enabled, port):
-        """Start, stop or move the listener to match the settings."""
+        """Start, stop or move the UDP socket to match the settings."""
         if enabled and self.sock and port == self.port:
             return
         self.stop()

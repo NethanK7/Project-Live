@@ -25,10 +25,6 @@ class Lyrics(Module):
         self.show.step(delta)
 
     @command
-    def mode(self, value: str):
-        self.show.set_mode(value)
-
-    @command
     def clear(self, layer: str = "all"):
         self.show.clear(layer)
 
