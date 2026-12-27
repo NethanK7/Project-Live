@@ -22,3 +22,6 @@ project-framework/apps/project-live/desktop/src-tauri/staged/
 project-framework/apps/project-live/lab/dataset/
 project-framework/apps/project-live/lab/dataset.zip
 project-framework/apps/project-live/native/target/
+
+# Svelte pages, built by `npm run build` in project-framework/ (or `npm run web` in desktop/)
+project-framework/apps/project-live/ui/build/
