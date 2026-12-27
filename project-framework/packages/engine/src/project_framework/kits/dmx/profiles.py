@@ -28,8 +28,16 @@ def _ch(spec):
     return {"attr": attr, "fine": fine == "fine", "default": int(default or 0)}
 
 
-def _p(pid, name, kind, *specs):
-    return {"id": pid, "name": name, "kind": kind, "builtin": True, "channels": [_ch(s) for s in specs]}
+# How a fixture looks and throws light in the 3D view (its "kind" says how it is programmed).
+MODELS = ("par", "wash", "spot", "beam", "bar", "blinder", "strobe", "fresnel", "laser", "fx")
+
+
+def _model(kind):
+    return {"mover": "wash", "dimmer": "fresnel"}.get(kind, kind if kind in MODELS else "par")
+
+
+def _p(pid, name, kind, *specs, model=None):
+    return {"id": pid, "name": name, "kind": kind, "model": model or _model(kind), "builtin": True, "channels": [_ch(s) for s in specs]}
 
 
 BUILTIN = [
@@ -45,9 +53,15 @@ BUILTIN = [
     _p("wash16", "Moving head wash 16-bit (11 ch)", "mover", "pan", "pan.fine", "tilt", "tilt.fine", "speed",
        "dim", "shutter=255", "r", "g", "b", "w"),
     _p("spot16", "Moving head spot 16-bit (11 ch)", "mover", "pan", "pan.fine", "tilt", "tilt.fine", "speed",
-       "dim", "shutter=255", "color", "gobo", "prism", "focus=128"),
+       "dim", "shutter=255", "color", "gobo", "prism", "focus=128", model="spot"),
+    _p("beam", "Moving head beam (10 ch)", "mover", "pan", "pan.fine", "tilt", "tilt.fine", "speed", "dim", "shutter=255", "color", "gobo", "prism", model="beam"),
+    _p("zoomwash", "LED zoom wash RGBW (8 ch)", "mover", "pan", "tilt", "dim", "r", "g", "b", "w", "zoom"),
+    _p("bar8", "LED bar RGB 8 px (24 ch)", "par", *(["r", "g", "b"] * 8), model="bar"),
+    _p("blinder2", "Blinder 2-lite (2 ch)", "strobe", "dim", "dim", model="blinder"),
+    _p("fresnel", "Fresnel / PAR can (1 ch)", "dimmer", "dim"),
+    _p("laser", "Laser RGB (6 ch)", "par", "dim", "r", "g", "b", "ch", "speed", model="laser"),
     _p("strobe", "Strobe (2 ch: intensity, rate)", "strobe", "dim", "ch"),
-    _p("uvbar", "UV bar (1 ch)", "par", "uv"),
+    _p("uvbar", "UV bar (1 ch)", "par", "uv", model="bar"),
     _p("fog", "Fog / haze machine (1 ch)", "fx", "fog"),
 ]
 
@@ -69,7 +83,8 @@ def clean_profile(p, existing_ids=()):
         while pid in existing_ids:
             pid, n = f"{base}-{n}", n + 1
     kind = "mover" if any(c["attr"] in POSITION for c in chans) else "par"
-    return {"id": pid, "name": name, "kind": kind, "builtin": False, "channels": chans}
+    model = p.get("model") if p.get("model") in MODELS else _model(kind)
+    return {"id": pid, "name": name, "kind": kind, "model": model, "builtin": False, "channels": chans}
 
 
 def footprint(profile):

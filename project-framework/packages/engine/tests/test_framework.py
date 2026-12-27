@@ -153,3 +153,13 @@ def test_windows_always_revalidate_the_ui_files(tmp_path):
         assert status == 200 and h["cache-control"] == "no-cache", path
     _, h = _get(web, "/ui/main.js")
     assert _get(web, "/ui/main.js", [("if-none-match", h["etag"])])[0] == 304      # unchanged: still cheap
+
+
+def test_every_builtin_fixture_type_encodes_and_has_a_3d_look():
+    from project_framework.kits.dmx.profiles import MODELS, clean_profile
+    for p in BUILTIN:
+        assert p["model"] in MODELS and len(encode({}, p, {"dim": 1.0, "r": 1.0, "g": 0.0, "b": 0.0})) == len(p["channels"])
+    bar = next(p for p in BUILTIN if p["id"] == "bar8")
+    assert list(encode({}, bar, {"dim": 1.0, "r": 1.0, "g": 0.0, "b": 0.0})) == [255, 0, 0] * 8       # every pixel gets the colour
+    assert clean_profile({"name": "Mine", "model": "laser", "channels": [{"attr": "r"}]})["model"] == "laser"
+    assert clean_profile({"name": "Mine", "model": "rocket", "channels": [{"attr": "pan"}]})["model"] == "wash"

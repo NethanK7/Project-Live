@@ -23,6 +23,7 @@ def test_a_stage_from_the_window_is_cleaned():
     assert len({o["id"] for o in s["objects"]}) == 4                         # ids stay unique
     assert s["objects"][2]["w"] == 0.05 and s["objects"][3]["x"] == 60      # sizes and places are clamped
     assert clean_stage(None)["objects"] == [] and clean_stage(None)["preset"] == ""          # never designed
+    assert clean_stage({"shape": "round"})["shape"] == "round" and clean_stage({"shape": "blob"})["shape"] == "end"
     assert clean_stage({"objects": [{"type": "riser", "color": "red; x"}]})["objects"][0]["color"] is None
 
 

@@ -7,18 +7,20 @@ floor, z toward the audience (0 = middle of the deck). Fixtures carry their own 
 import re
 import uuid
 
-TYPES = {        # type -> default size (w, h, d)
+TYPES = {        # type -> default size (w, h, d). "person" is only kept so older shows still load.
     "truss": (8.0, 0.3, 0.3), "ring": (4.0, 0.3, 4.0), "tower": (0.3, 5.0, 0.3), "led": (4.0, 2.25, 0.12),
     "screen": (3.2, 1.8, 0.05), "riser": (3.0, 0.4, 2.0), "steps": (1.5, 0.6, 1.0), "column": (0.6, 4.0, 0.6),
     "flat": (4.0, 3.0, 0.1), "drums": (1.6, 1.2, 1.4), "keys": (1.4, 1.0, 0.6), "person": (0.5, 1.75, 0.4),
-    "speaker": (0.7, 1.4, 0.6),
+    "speaker": (0.7, 1.4, 0.6), "amp": (0.75, 1.5, 0.4), "guitar": (0.4, 1.05, 0.3), "mic": (0.4, 1.6, 0.4),
+    "wedge": (0.6, 0.35, 0.5), "dj": (2.0, 1.05, 0.8), "piano": (1.5, 1.0, 1.9),
 }
-COLOURED = ("truss", "ring", "tower", "riser", "steps", "column", "flat", "speaker")
-FLOORS = ("black", "wood", "gloss", "concrete")
-WALLS = ("black", "curtain", "brick", "led")
+COLOURED = ("truss", "ring", "tower", "riser", "steps", "column", "flat", "speaker", "amp", "wedge", "dj", "piano", "drums", "guitar")
+FLOORS = ("black", "blackdeck", "wood", "gloss", "concrete", "rubber")
+WALLS = ("black", "curtain", "brick", "plaster", "led")
+SHAPES = ("end", "thrust", "round", "tstage")     # end stage, thrust into the audience, in the round, T with a catwalk
 CONTENT = ("look", "slides", "colour", "media", "off")
 # preset "" = never designed: the window starts it from a preset
-DEFAULT = {"preset": "", "width": 12.0, "depth": 8.0, "deck": 0.6, "floor": "gloss", "wall": "curtain", "haze": 0.6, "objects": []}
+DEFAULT = {"preset": "", "shape": "end", "width": 12.0, "depth": 8.0, "deck": 0.6, "floor": "gloss", "wall": "curtain", "haze": 0.6, "objects": []}
 
 
 def _num(v, lo, hi, d):
@@ -58,6 +60,7 @@ def clean_stage(d):
     return {"preset": str(d.get("preset") or "")[:24],
             "width": _num(d.get("width"), 4, 60, DEFAULT["width"]), "depth": _num(d.get("depth"), 3, 40, DEFAULT["depth"]),
             "deck": _num(d.get("deck"), 0, 3, DEFAULT["deck"]),
+            "shape": d.get("shape") if d.get("shape") in SHAPES else "end",
             "floor": d.get("floor") if d.get("floor") in FLOORS else DEFAULT["floor"],
             "wall": d.get("wall") if d.get("wall") in WALLS else DEFAULT["wall"],
             "haze": _num(d.get("haze"), 0, 1, DEFAULT["haze"]), "objects": unique}

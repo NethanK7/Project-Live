@@ -205,6 +205,7 @@ export type State = {
       }[];
       id: string;
       kind: string;
+      model: string;
       name: string;
     }[];
     clashes: unknown[];
@@ -430,6 +431,7 @@ export type State = {
       haze: number;
       objects: unknown[];
       preset: string;
+      shape: string;
       wall: string;
       width: number;
     };
