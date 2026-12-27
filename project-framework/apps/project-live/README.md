@@ -80,13 +80,21 @@ assets/      logo
 
 ## The Lights page
 
-Built in Svelte (`web/src/lights/`), on three tabs:
+Built in Svelte (`web/src/lights/`), on four tabs:
 
 - **Show**: the stage in 3D (Three.js: truss, haze beams, moving heads, bloom; drag to orbit, camera
   presets Front / House / Side / Top / Band, click fixtures to select, Arrange to drag them along the
   truss), over the song's **Arrangement** (lanes of clips under the waveform, sections and stems; drag
   and stretch clips, double-click to add, Space plays, Delete removes) or **Session** (looks × groups,
   launched on the next bar). The inspector on the right follows the selection.
+- **Stage**: plan the room in 3D. Presets (Club, Church, Arena, Theatre, Festival), then add
+  trusses, LED walls, projection screens, risers, a drum kit, performers and speakers, add fixtures
+  and hang them, and move or turn anything with the gizmo (W move, E rotate, Delete, ⌘D duplicate,
+  ⌘Z / ⇧⌘Z undo and redo). Set the stage size, deck height, floor (gloss, marley, wood, concrete),
+  back wall (curtain, drape, brick, LED) and haze. LED walls and screens show the live look
+  (pixel-mapped from the rig) or the lyric on air. Saved with the show (`light_stage`, fixture `pos`/`rot`).
+  The renderer: textured surfaces with generated normal maps, soft shadows, a planar reflection in
+  the deck, volumetric beams, bloom; High / Medium / Low quality for slower Macs.
 - **Setup**: the guided way in: **Rig** (add fixtures by type with the next free DMX address, patch
   sheet, Make groups, outputs, Test each fixture, a live 3D preview) → **Songs** (audio, Analyse) →
   **Vibe** (presets or your own words, Generate for every song) → **Show** (follow the band, go).

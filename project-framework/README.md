@@ -1,23 +1,43 @@
 # Project Framework
 
-A small framework for live-show apps: software that runs a show while it happens and has to stay
-responsive, recoverable and easy to extend. Project Live is built on it.
+A standalone, cross-platform framework for building real-time **Web, Desktop (macOS/Windows), iOS, and Android** apps from one modular Python + TypeScript/Svelte architecture. **[Project Live](apps/project-live/README.md)** is the flagship app built on it.
 
 ```
                          ┌───────────────────────── Project Framework ─────────────────────────┐
- Window (browser/Tauri)  │ core.js   module registry, engine state, actions, shortcuts, dialogs │
-                         │ kit.js    patch() renderer, HTML builders · shell.js page bar, ⌘K     │
-                         │ app.css   design system · ws.js WebSocket with reconnects            │
+ Clients                 │ Web / Desktop  packages/ui (core.js, kit.js, shell.js, Svelte 5)   │
+ (Web, Desktop,          │ Universal SDK  packages/sdk (@project-framework/sdk)               │
+  iOS, Android)          │ Mobile (iOS &  packages/mobile (Capacitor, PWA, haptics, safe-area)│
+                         │  Android)      + Swift (ProjectClient.swift) & Kotlin codegen      │
                          ├──────────── one WebSocket: commands up, state down ──────────────────┤
- Engine (Python)         │ server.py Hub, create_server, Access, PinGuard                       │
+ Engine (Python)         │ server.py Hub, create_server, Access, PinGuard · cli.py (`pf`)     │
                          │ app.py    App: routes commands, events, modules on / off, lifecycle  │
                          │ module.py Module, @command, @on · events.py Events · model.py StateModel  │
                          ├──────────────────────────────── kits ────────────────────────────────┤
                          │ kits.dmx    fixture library, patch, DMX encoding, Art-Net/sACN/USB    │
                          │ kits.audio  beats, sections, energy, stems; live hits per instrument  │
                          └──────────────────────────────────────────────────────────────────────┘
- Apps                      Project Live (apps/project-live)  ·  examples/hello
+ Flagship App              Project Live (apps/project-live)  ·  examples/hello
 ```
+
+## CLI & Cross-Platform Targets (`pf`)
+
+```bash
+# 1. Inspect installed kits and targets
+uv run pf info
+
+# 2. Scaffold a brand-new Web + Desktop + iOS/Android app
+uv run pf new my-app --target all
+
+# 3. Generate JSON, TypeScript, Swift (iOS), and Kotlin (Android) clients from your engine
+uv run pf contract app:build_app --out contract --mobile
+```
+
+| Target | How it ships |
+|---|---|
+| **Web / PWA** | Built-in FastAPI server + `packages/ui` + `manifest.webmanifest` |
+| **Desktop (macOS / Windows)** | Tauri v2 shell (`apps/project-live/desktop/`) or native Rust |
+| **iOS & Android (Hybrid)** | `@project-framework/mobile` + Capacitor (`npm run ios` / `npm run android`) |
+| **iOS & Android (Native)** | `pf contract --mobile` generates `ProjectClient.swift` & `ProjectClient.kt` |
 
 ## Layout
 
