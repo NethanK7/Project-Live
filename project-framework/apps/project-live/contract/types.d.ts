@@ -58,7 +58,7 @@ export interface Commands {
   /** lights */
   light_output_delete: { universe: number; };
   /** lights */
-  light_patch: { profile: string; count?: number; universe?: number; address?: unknown; name?: unknown; };
+  light_patch: { profile: string; count?: number; universe?: number; address?: unknown; name?: unknown; group?: unknown; };
   /** lights */
   light_profile: { profile: unknown; };
   /** lights */
@@ -85,6 +85,8 @@ export interface Commands {
   light_tl_analyse: { song: string; };
   /** lights */
   light_tl_audio: { song: string; path: string; };
+  /** lights: An automation curve on a lane: [[seconds, value 0..1, bend], ...]; [] removes it. */
+  light_tl_auto: { song: string; lane: string; param: string; points: unknown; };
   /** lights */
   light_tl_clip: { song: string; lane: string; clip: unknown; };
   /** lights */
@@ -192,6 +194,15 @@ export type State = {
       tilt: string;
       uv: string;
       w: string;
+      zoom: string;
+    };
+    auto_params: {
+      dim: string;
+      hue: string;
+      pan: string;
+      sat: string;
+      speed: string;
+      tilt: string;
       zoom: string;
     };
     blackout: boolean;

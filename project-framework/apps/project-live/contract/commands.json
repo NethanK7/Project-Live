@@ -367,6 +367,11 @@
         "type": "any",
         "required": false,
         "default": null
+      },
+      "group": {
+        "type": "any",
+        "required": false,
+        "default": null
       }
     }
   },
@@ -528,6 +533,28 @@
       },
       "path": {
         "type": "string",
+        "required": true
+      }
+    }
+  },
+  "light_tl_auto": {
+    "module": "lights",
+    "doc": "An automation curve on a lane: [[seconds, value 0..1, bend], ...]; [] removes it.",
+    "params": {
+      "song": {
+        "type": "string",
+        "required": true
+      },
+      "lane": {
+        "type": "string",
+        "required": true
+      },
+      "param": {
+        "type": "string",
+        "required": true
+      },
+      "points": {
+        "type": "any",
         "required": true
       }
     }
