@@ -183,3 +183,38 @@ def test_session_launches_wait_for_the_next_bar(tmp_path, monkeypatch):
     L.clock.beats = 8.0
     L._compose(0.02, 0.0)
     assert L.session == {}
+
+
+def test_automation_curves_are_cleaned_and_read_like_ableton():
+    from conductor.modules.lights.timeline import auto_at, clean_auto
+    pts = clean_auto([[4, 2, 0], [0, 0.5], ["x", 1], [2, 0.25, "hold"], [2, 0.75, "hold"], [99, 1, 5]], duration=10)
+    assert pts == [[0.0, 0.5, 0.0], [2.0, 0.75, "hold"], [4.0, 1.0, 0.0], [10.0, 1.0, 1.0]]   # sorted, clamped, last drawn wins
+    assert auto_at(pts, -1) == 0.5 and auto_at(pts, 1) == 0.625 and auto_at(pts, 3) == 0.75 and auto_at(pts, 20) == 1.0
+    assert auto_at(clean_auto([[0, 0, -1], [1, 1]], 10), 0.5) < 0.2     # bent down: eases in, slow then fast
+    assert auto_at(clean_auto([[0, 0, 1], [1, 1]], 10), 0.5) > 0.8      # bent up: eases out, fast then settles
+    assert auto_at([], 3) is None
+
+
+def test_lane_automation_shapes_the_lights_as_the_song_plays(tmp_path, monkeypatch):
+    L = make(tmp_path, monkeypatch)
+    song_audio(tmp_path / "s.wav")
+    L.tl_audio("s1", str(tmp_path / "s.wav"))
+    L.tl_analyse("s1")
+    L.tl_generate("s1", "warm")
+    tl = L.cfg["timelines"]["s1"]
+    lane = next(ln for ln in tl["lanes"] if ln["role"] == "wash")
+    fid = L._lane_fixtures(tl)[lane["id"]][0]
+    at = next(x for x in tl["analysis"]["sections"] if x["kind"] == "drop")["start"] + 1.0     # the drop: lit up
+    L.tl_play("s1", at=at)
+    L.tick(0.025)
+    before = L.values[fid]["dim"]
+    assert before > 0.05
+    L.tl_auto("s1", lane["id"], "dim", [[0, 0.0], [tl["analysis"]["duration"], 0.0]])   # pull the lane down to nothing
+    L.tl_play("s1", at=at)
+    L.tick(0.025)
+    assert L.values[fid]["dim"] < before * 0.05
+    L.tl_auto("s1", lane["id"], "dim", [])                # removed: back to the clips
+    assert "dim" not in lane["auto"]
+    import pytest
+    with pytest.raises(ValueError):
+        L.tl_auto("s1", lane["id"], "laser-beam", [[0, 1]])

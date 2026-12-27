@@ -54,3 +54,18 @@ def test_an_empty_stage_from_before_the_designer_counts_as_never_designed(tmp_pa
     assert Lights(Show()).state()["stage"]["preset"] == ""            # the window builds a real stage for it
     (tmp_path / "lighting.json").write_text(json.dumps({"version": 2, "fixtures": [], "stage": {"preset": "club", "objects": [{"type": "truss"}]}}))
     assert Lights(Show()).state()["stage"]["preset"] == "club"        # a designed stage is left alone
+
+
+def test_adding_more_of_a_kind_joins_its_group_and_numbers_on(tmp_path, monkeypatch):
+    monkeypatch.setattr(songlib, "SONG_DIR", tmp_path / "songs")
+    monkeypatch.setattr(songlib, "REF_DIR", tmp_path / "refs")
+    monkeypatch.setattr(songlib, "base", lambda: tmp_path)
+    L = Lights(Show())
+    L.patch_add("beam", count=2)
+    L.patch_add("beam", count=1)                          # one more, dropped in from the Stage designer
+    beams = [f for f in L.cfg["fixtures"] if f["profile"] == "beam"]
+    assert [f["name"] for f in beams] == ["Moving head beam 1", "Moving head beam 2", "Moving head beam 3"]
+    groups = [g for g in L.cfg["groups"] if g["name"] == "Moving head beam"]
+    assert len(groups) == 1 and groups[0]["fixtures"] == [f["id"] for f in beams]
+    L.patch_add("beam", count=2, group="Floor package")      # a lighting position names its own group
+    assert next(g for g in L.cfg["groups"] if g["name"] == "Floor package")["fixtures"] == [f["id"] for f in L.cfg["fixtures"][-2:]]
