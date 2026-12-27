@@ -165,6 +165,16 @@ fn set_launcher(f: impl Fn() -> Result<Command, String> + Send + Sync + 'static)
 /// Starts the engine (first start or restart) unless the app is quitting.
 fn spawn_engine() -> Result<(), String> {
     let mut cmd = (LAUNCHER.get().ok_or("The engine is not configured")?)()?;
+    // The engine watches this process and shuts itself down when the app is gone, however it ended
+    // (quit, crash, Ctrl+C in the terminal): it runs in its own process group, so nothing else stops it.
+    cmd.env("PL_PARENT_PID", std::process::id().to_string());
+    // An engine from the last run may still be closing: give it a moment to free the port.
+    for _ in 0..25 {
+        if !health_ok() {
+            break;
+        }
+        sleep(Duration::from_millis(200));
+    }
     let mut core = CORE.lock().unwrap();
     // Checked under the lock: kill_core sets EXITING before it takes the lock,
     // so a restart can never slip in after the app started quitting.
@@ -427,14 +437,15 @@ fn health_ok() -> bool {
 fn wait_for_core() -> Result<(), String> {
     // Generous: the first start after setup compiles every module.
     for _ in 0..600 {
-        if health_ok() {
-            return Ok(());
-        }
+        // our engine first: another one still answering on the port must not count as ours starting
         if core_exited() {
             return Err(match ENGINE_LOG.get() {
                 Some(log) => format!("The engine stopped while starting.\n\nLog: {}", log.display()),
                 None => "The engine stopped while starting".into(),
             });
+        }
+        if health_ok() {
+            return Ok(());
         }
         sleep(Duration::from_millis(200));
     }

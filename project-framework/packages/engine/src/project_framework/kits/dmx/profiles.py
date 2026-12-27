@@ -29,7 +29,8 @@ def _ch(spec):
 
 
 # How a fixture looks and throws light in the 3D view (its "kind" says how it is programmed).
-MODELS = ("par", "wash", "spot", "beam", "bar", "blinder", "strobe", "fresnel", "laser", "fx")
+MODELS = ("par", "wash", "spot", "hybrid", "beam", "bar", "blinder", "strobe", "fresnel", "profile", "cyc", "tube", "matrix", "sunstrip",
+          "follow", "laser", "fx", "co2", "spark")
 
 
 def _model(kind):
@@ -60,6 +61,17 @@ BUILTIN = [
     _p("blinder2", "Blinder 2-lite (2 ch)", "strobe", "dim", "dim", model="blinder"),
     _p("fresnel", "Fresnel / PAR can (1 ch)", "dimmer", "dim"),
     _p("laser", "Laser RGB (6 ch)", "par", "dim", "r", "g", "b", "ch", "speed", model="laser"),
+    _p("hybrid", "Moving head hybrid (16 ch)", "mover", "pan", "pan.fine", "tilt", "tilt.fine", "speed", "dim", "shutter=255", "r", "g", "b", "w",
+       "zoom", "gobo", "prism", "focus=128", "iris", model="hybrid"),
+    _p("ers", "Profile / ERS spot (1 ch)", "dimmer", "dim", model="profile"),
+    _p("cyc", "Cyc light RGBW (4 ch)", "par", "r", "g", "b", "w", model="cyc"),
+    _p("tube", "Pixel tube RGB (3 ch)", "par", "r", "g", "b", model="tube"),
+    _p("matrix", "Matrix blinder 5×5 (1 ch)", "strobe", "dim", model="matrix"),
+    _p("sunstrip", "Sunstrip 10-lamp (10 ch)", "dimmer", *(["dim"] * 10), model="sunstrip"),
+    _p("follow", "Followspot (4 ch)", "dimmer", "dim", "r", "g", "b", model="follow"),
+    _p("hazer", "Hazer (2 ch: output, fan)", "fx", "fog", "ch"),
+    _p("co2", "CO2 jet (1 ch)", "strobe", "dim", model="co2"),
+    _p("spark", "Cold spark machine (2 ch)", "strobe", "dim", "ch", model="spark"),
     _p("strobe", "Strobe (2 ch: intensity, rate)", "strobe", "dim", "ch"),
     _p("uvbar", "UV bar (1 ch)", "par", "uv", model="bar"),
     _p("fog", "Fog / haze machine (1 ch)", "fx", "fog"),
