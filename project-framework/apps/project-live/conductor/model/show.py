@@ -1,11 +1,10 @@
 """Show state: the single source of truth.
 
 Everything that changes what is on screen goes through this class, whether
-it came from an operator click, a keyboard shortcut, OSC, or the listening
-engine. Two kinds of message go out to every window:
+it came from an operator click, a keyboard shortcut, OSC or the iPad remote. Two kinds of message go out to every window:
 
   library - songs, playlists, media (only when they change)
-  state   - everything live: slides, layers, theme, timers, AI, inputs
+  state   - everything live: slides, layers, theme, timers, inputs
 
 What the audience sees is built from layers, back to front, like
 ProPresenter:  background  ->  media  ->  slide text  ->  props (logo, timer)
@@ -27,8 +26,7 @@ THEME_VALUES = {"bg": None, "font": ("system", "serif", "rounded", "condensed", 
                 "size": ("s", "m", "l", "xl"), "align": ("center", "lower", "top"),
                 "color": None, "shadow": (True, False), "caps": (True, False), "transition": ("fade", "cut")}
 PRESET_BGS = ("aurora", "sunset", "deep", "forest", "none")
-STAGE_DEFAULT = {"next": True, "clock": True, "section": True, "ai": True, "timer": None}
-AI_DEFAULT = {"music": True, "lyrics": True, "model": "base.en"}
+STAGE_DEFAULT = {"next": True, "clock": True, "section": True, "timer": None}
 OSC_DEFAULT = {"enabled": False, "port": 8000}
 new_pin = lambda: f"{secrets.randbelow(10**6):06d}"
 
@@ -46,28 +44,22 @@ class Show(StateModel):
         self.media = songlib.load_media()
 
         self.live = {"song": None, "slide": None}
-        self.preview = None               # {"song", "slide", "by": next | operator | ai}
+        self.preview = None               # {"song", "slide", "by": next | operator}
         self.slide_hidden = False         # "Clear slide" hides the text but keeps the position
         self.media_layer = None           # {"id", "loop"} playing over the background
         self.props = {"logo": False, "timer": None}
         self.black = False
-        self.mode = "manual"              # manual | assist | auto
-        self.audio = {"mode": "idle"}     # what the listener is doing
         self.log = deque(maxlen=60)       # the Activity log (shorter than the framework's default)
-        self.rec_cues = None              # cues being captured while recording
-        self.rec_clock = None             # () -> seconds into the recording
         self.devices = []
         self.input = {"source": "mic", "device": None}
-        # self.events (from StateModel) carries "section" (Program moved into a section) and
-        # "operator" (a person moved the slides); self.providers add the modules' state
-        self.journal = None               # open session log while listening (training data)
+        # self.events (from StateModel) carries "section" (Program moved into a section);
+        # self.providers add the modules' state
 
         s = songlib.read_json(settings_path(), {})
         self.theme = {**THEME_DEFAULT, **s.get("theme", s.get("look", {}))}
         self.message = {"on": False, "text": s.get("message", "")}
         self.stage_message = {"on": False, "text": s.get("stage_message", "")}
-        self.stage = {**STAGE_DEFAULT, **s.get("stage", {})}
-        self.ai = {**AI_DEFAULT, **s.get("ai", {})}
+        self.stage = {**STAGE_DEFAULT, **{k: v for k, v in s.get("stage", {}).items() if k in STAGE_DEFAULT}}
         self.osc = {**OSC_DEFAULT, **s.get("osc", {})}
         self.remote = {"enabled": False, "pin": new_pin(), **s.get("remote", {})}   # iPad / phone remote
         self.modules = {k: bool(v) for k, v in s.get("modules", {}).items()}       # optional features turned on/off
@@ -82,7 +74,7 @@ class Show(StateModel):
     def _save_settings(self):
         songlib.write_json(settings_path(), {
             "theme": self.theme, "message": self.message["text"], "stage_message": self.stage_message["text"],
-            "stage": self.stage, "ai": self.ai, "osc": self.osc, "remote": self.remote, "modules": self.modules, "files": self.files, "timers": self.timers})
+            "stage": self.stage, "osc": self.osc, "remote": self.remote, "modules": self.modules, "files": self.files, "timers": self.timers})
 
     def _save_playlists(self):
         songlib.save_playlists(self.playlists)
@@ -137,10 +129,10 @@ class Show(StateModel):
         return {"live": dict(self.live), "preview": dict(self.preview) if self.preview else None,
                 "slide_hidden": self.slide_hidden, "black": self.black,
                 "media_layer": dict(self.media_layer) if self.media_layer else None,
-                "props": dict(self.props), "mode": self.mode, "audio": dict(self.audio),
+                "props": dict(self.props),
                 "theme": dict(self.theme), "message": dict(self.message),
                 "stage_message": dict(self.stage_message), "stage": dict(self.stage),
-                "timers": [dict(t) for t in self.timers], "ai": {**self.ai, "custom": songlib.custom_models()},
+                "timers": [dict(t) for t in self.timers],
                 "osc": dict(self.osc), "remote": dict(self.remote),
                 "output": self._output(), "preview_output": self._output(preview=True),
                 "stage_timer": self._timer(self.stage["timer"]),
@@ -156,11 +148,11 @@ class Show(StateModel):
     def _session(self):
         with self.lock:
             return {"live": dict(self.live), "preview": dict(self.preview) if self.preview else None,
-                    "slide_hidden": self.slide_hidden, "black": self.black, "mode": self.mode,
+                    "slide_hidden": self.slide_hidden, "black": self.black,
                     "media_layer": dict(self.media_layer) if self.media_layer else None,
                     "props": dict(self.props), "message_on": self.message["on"],
                     "stage_message_on": self.stage_message["on"],
-                    "listening": self.audio.get("mode") == "listen", "input": dict(self.input)}
+                    "input": dict(self.input)}
 
     def _save_session(self):
         s = self._session()
@@ -184,8 +176,6 @@ class Show(StateModel):
             if p and p.get("song") in self.songs and self._valid(p["song"], p["slide"]):
                 self.preview = p
             self.slide_hidden, self.black = bool(s.get("slide_hidden")), bool(s.get("black"))
-            if s.get("mode") in ("manual", "assist", "auto"):
-                self.mode = s["mode"]
             ml = s.get("media_layer")
             self.media_layer = ml if ml and self._media(ml.get("id")) else None
             props = s.get("props") or {}
@@ -210,22 +200,12 @@ class Show(StateModel):
         except OSError:
             pass
 
-    def event(self, kind, **data):
-        """Session log while listening: what the AI did and what the operator corrected."""
-        j = self.journal
-        if j:
-            try:
-                j.write(json.dumps({"t": round(time.time(), 3), "kind": kind, **data}) + "\n")
-                j.flush()
-            except (OSError, ValueError):
-                pass
-
     # ---- slides -------------------------------------------------------
     def _valid(self, song_id, slide):
         song = self.songs.get(song_id)
         return song is not None and 0 <= slide < len(songlib.flat(song))
 
-    def go(self, song_id, slide, by="operator"):
+    def go(self, song_id, slide):
         """Put a slide on air. The slide after it is staged in preview."""
         with self.lock:
             if not self._valid(song_id, slide):
@@ -235,16 +215,7 @@ class Show(StateModel):
             self.slide_hidden, self.props["logo"] = False, False
             self.preview = ({"song": song_id, "slide": slide + 1, "by": "next"}
                             if self._valid(song_id, slide + 1) else None)
-            if by == "auto":
-                self.say(f"Auto: {song['title']}, slide {slide + 1}", "ai")
-            elif self.rec_cues is not None and self.audio.get("song") == song_id:
-                t = round(self.rec_clock(), 2)
-                self.rec_cues.append({"slide": slide, "t": t})
-                self.say(f"Cue saved: slide {slide + 1} at {int(t // 60)}:{int(t % 60):02d}", "rec")
             section = songlib.flat(song)[slide]["section"]
-        self.event("slide", song=song_id, slide=slide, by=by)
-        if by != "auto":
-            self.events.emit("operator", song_id, slide)   # the AI takes the operator's position as the truth
         self.events.emit("section", section, song_id)      # lighting follows the section
         self.changed()
 
@@ -259,48 +230,13 @@ class Show(StateModel):
         with self.lock:
             p = self.preview
         if p:
-            self.go(p["song"], p["slide"], by="take-ai" if p["by"] == "ai" else "operator")
-
-    AUTO_MIN = 0.7      # in Auto, a jump (anything but the next slide) below this only stages Preview
-
-    def ai_slide(self, song_id, slide, why="", confidence=1.0, evidence=None):
-        """The engine thinks this slide should be showing now."""
-        with self.lock:
-            mode = self.mode
-            already = self.live == {"song": song_id, "slide": slide} and not self.slide_hidden
-            next_one = self.live["song"] == song_id and self.live["slide"] is not None and slide == self.live["slide"] + 1
-            # Singers do not go back one slide; similar words on neighbouring slides do. Real repeats jump further.
-            back_one = self.live["song"] == song_id and self.live["slide"] is not None and slide == self.live["slide"] - 1
-        self.event("ai", song=song_id, slide=slide, why=why, mode=mode, confidence=round(confidence, 2),
-                   next=next_one, shown=not already, **(evidence or {}))
-        if already:
-            return
-        if mode == "auto" and (back_one or (not next_one and confidence < self.AUTO_MIN)):
-            self.set_preview(song_id, slide, by="ai")      # not sure enough to put it on screen
-        elif mode == "auto":
-            self.go(song_id, slide, by="auto")
-        elif mode == "assist":
-            self.set_preview(song_id, slide, by="ai")      # the operator presses Take
-
-    def clear_ai_preview(self, notify=True):
-        with self.lock:
-            if self.preview and self.preview["by"] == "ai":
-                self.preview = None
-        if notify:
-            self.changed()
+            self.go(p["song"], p["slide"])
 
     def step(self, delta):
         with self.lock:
             sid, i = self.live["song"], self.live["slide"]
         if sid is not None and i is not None:
             self.go(sid, i + delta)
-
-    def set_mode(self, mode):
-        if mode in ("manual", "assist", "auto"):
-            with self.lock:
-                self.mode = mode
-            self.say(f"Slides: {mode}")
-            self.clear_ai_preview()
 
     # ---- layers -------------------------------------------------------
     def clear(self, layer):
@@ -421,17 +357,6 @@ class Show(StateModel):
         self.changed()
 
     # ---- settings -----------------------------------------------------
-    def set_ai(self, key, value):
-        with self.lock:
-            if key in ("music", "lyrics"):
-                self.ai[key] = bool(value)
-            elif key == "model" and value in ("tiny.en", "base.en", "small.en", *songlib.custom_models()):
-                self.ai[key] = value
-            else:
-                return
-            self._save_settings()
-        self.changed()
-
     def set_osc(self, enabled=None, port=None):
         with self.lock:
             if enabled is not None:
@@ -494,7 +419,7 @@ class Show(StateModel):
 
     @property
     def setlist(self):
-        """Song ids of the active playlist, in order (what the listener searches)."""
+        """Song ids of the active playlist, in order ."""
         p = self.active_playlist()
         return [i["id"] for i in p["items"] if i["type"] == "song" and i["id"] in self.songs] if p else []
 
@@ -563,8 +488,7 @@ class Show(StateModel):
             if song_id in self.songs:
                 s = self.songs[song_id]
                 if (text != s["text"] or arrangement != s.get("arrangement", [])) and s.get("cues"):
-                    s["cues"] = []           # slide numbers changed: cues are stale
-                    self.say(f"Slides of “{title}” changed: cues cleared, record it again", "warn")
+                    s["cues"] = []           # slide numbers changed: the timed cues are stale
                 s.update(title=title, artist=artist, text=text, arrangement=arrangement, **fields)
             else:
                 s = songlib.new_song(title, self.songs, artist, text, **fields)
@@ -601,17 +525,6 @@ class Show(StateModel):
                 self.live = {"song": None, "slide": None}
             if self.preview and self.preview["song"] == song_id:
                 self.preview = None
-        self.library_changed()
-
-    def forget(self, song_id):
-        with self.lock:
-            s = self.songs.get(song_id)
-            if not s:
-                return
-            s["ref"], s["cues"] = None, []
-            songlib.save(s)
-            songlib.delete_ref(song_id)
-            self.say(f"Forgot the recording of “{s['title']}”")
         self.library_changed()
 
     # ---- media --------------------------------------------------------

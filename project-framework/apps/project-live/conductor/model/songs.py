@@ -1,10 +1,10 @@
 """The library on disk: songs, playlists and media.
 
     <library>/songs/<id>.json     one file per song
-    <library>/refs/<id>.npz|.wav  what the app learned from a recording
+    <library>/refs/<id>.wav       a recording of the song (older libraries; the lights can analyse it)
     <library>/playlists.json      services / setlists
     <library>/media.json          images and videos (referenced where they are)
-    <library>/settings.json, lighting.json, sessions/, logs/
+    <library>/settings.json, lighting.json, logs/
 
 The library lives in ~/Documents/Project Live unless PL_LIBRARY says otherwise.
 
@@ -134,12 +134,6 @@ def arranged(song):
         return sections
     by_name = {s["name"].lower(): s for s in sections}
     return [by_name[n] for n in order if n in by_name] or sections
-
-
-def custom_models():
-    """Speech models you trained (CTranslate2 folders in <library>/models), by folder name."""
-    d = base() / "models"
-    return sorted(p.name for p in d.iterdir() if (p / "model.bin").exists()) if d.is_dir() else []
 
 
 def flat(song):
