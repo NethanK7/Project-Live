@@ -2,17 +2,33 @@
 <script lang="ts">
   import { Pill, Tabs } from '@project-framework/ui';
   import Console from './Console.svelte';
+  import Designer from './design/Designer.svelte';
   import Setup from './setup/Setup.svelte';
   import Show from './show/Show.svelte';
-  import { G, live, ui } from './store.svelte';
+  import { G, kindOf, live, send, ui } from './store.svelte';
+  import { hang, PRESETS } from './stage3d/presets';
+  import { toPlot } from './stage3d/rig3d';
   let { legacy }: { legacy: { render: () => string; live: () => void } } = $props();
+
+  // A show that has never had a stage gets one (the Club preset, fixtures hung on its trusses), so the
+  // 3D view is never an empty black room. Once only: after that the stage is whatever was designed.
+  let started = false;
+  $effect(() => {
+    const g = live.S?.lighting as any;
+    if (!g || started || g.stage?.preset !== '') return;
+    started = true;
+    const st = PRESETS.club.make();
+    send('light_stage', { stage: st });
+    for (const [id, pos] of hang(st, g.fixtures.map((f: any) => ({ id: f.id, kind: kindOf(f) }))))
+      send('light_fixture', { id, fields: { pos, rot: null, ...toPlot(pos, st) } });
+  });
 </script>
 
 <div class="lv2">
   {#if !live.S?.lighting}
     <p class="none">Lighting is not available</p>
   {:else}
-    <Tabs value={ui.tab} tabs={[['show', 'Show'], ['setup', 'Setup'], ['console', 'Console']]} onchange={v => (ui.tab = v)}>
+    <Tabs value={ui.tab} tabs={[['show', 'Show'], ['stage', 'Stage'], ['setup', 'Setup'], ['console', 'Console']]} onchange={v => (ui.tab = v)}>
       {#snippet end()}
         {#if G().blackout}<Pill tone="live">Blackout</Pill>{/if}
         {#if !live.connected}<Pill tone="warn">Engine offline</Pill>{/if}
@@ -20,7 +36,7 @@
       {/snippet}
     </Tabs>
     <div class="pf-page">
-      {#if ui.tab === 'setup'}<Setup />{:else if ui.tab === 'console'}<Console {legacy} />{:else}<Show />{/if}
+      {#if ui.tab === 'setup'}<Setup />{:else if ui.tab === 'stage'}<Designer />{:else if ui.tab === 'console'}<Console {legacy} />{:else}<Show />{/if}
     </div>
   {/if}
 </div>

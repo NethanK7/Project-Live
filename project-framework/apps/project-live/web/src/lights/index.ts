@@ -9,4 +9,4 @@ export function mount(target: HTMLElement, legacy: { render: () => string; live:
 }
 export const toggleView = () => { if (ui.tab === 'show') ui.view = ui.view === 'session' ? 'arrangement' : 'session'; };
 export const tab = () => ui.tab;
-export const setTab = (t: 'show' | 'setup' | 'console') => { ui.tab = t; };
+export const setTab = (t: 'show' | 'stage' | 'setup' | 'console') => { ui.tab = t; };

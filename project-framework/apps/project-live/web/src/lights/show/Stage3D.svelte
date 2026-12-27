@@ -8,7 +8,12 @@
   import type { Stage } from '../stage3d/presets';
   import { Rig3D, type Live, type LedFeed, type Moved, type Picked } from '../stage3d/rig3d';
 
-  let { mode = 'show', camera = null, onmove = () => {} }: { mode?: 'show' | 'design' | 'preview'; camera?: string | null; onmove?: (m: Moved) => void } = $props();
+  let { mode = 'show', camera = null, onmove = () => {}, ondrop = () => {}, house = null }: {
+    mode?: 'show' | 'design' | 'preview'; camera?: string | null; onmove?: (m: Moved) => void;
+    ondrop?: (what: string, at: [number, number, number]) => void;     // something dragged in from the library, and where it landed
+    house?: number | null;                                               // work lights (0..1); else the operator's House setting
+  } = $props();
+  export function focus() { rig?.focus(ui.design); }
   let canvas: HTMLCanvasElement, box: HTMLDivElement;
   let rig: Rig3D | null = null, raf = 0, last = 0;
   let hover = $state<{ x: number; y: number; name: string } | null>(null);
@@ -23,7 +28,10 @@
   $effect(() => { const q = ui.quality; rig?.setQuality(q); });
   $effect(() => { const sel = new Set(ui.sel); if (mode === 'show') rig?.showSelection(sel); });
   $effect(() => { const cam = camera ?? ui.camera; rig?.view(cam); });
-  $effect(() => { const p = ui.design, g = ui.gizmo; if (mode === 'design') rig?.select(p, g); });
+  $effect(() => { const p = ui.design, g = ui.gizmo; if (mode === 'design') rig?.select(p, g === 'select' ? false : g); });
+  $effect(() => { const v = house ?? ui.house; rig?.setHouse(v); });
+  $effect(() => { const on = mode === 'design' && ui.grid, st = stage; void st; rig?.setGrid(on); });
+  $effect(() => { const m = live.L.media as { id: string; kind: string }[] | undefined; if (rig && m) rig.mediaKinds = Object.fromEntries(m.map(x => [x.id, x.kind])); });
 
   function target(_id: number, k: number): Live {
     const L = live.lights, g = G();
@@ -49,7 +57,9 @@
     rig.setQuality(ui.quality);
     rig.setStage($state.snapshot(stage)); rig.setRig(fixtures);
     rig.view(camera ?? ui.camera, true);
-    if (mode === 'design') rig.select(ui.design, ui.gizmo);
+    rig.setHouse(house ?? ui.house);
+    rig.mediaKinds = Object.fromEntries(((live.L.media || []) as { id: string; kind: string }[]).map(x => [x.id, x.kind]));
+    if (mode === 'design') { rig.select(ui.design, ui.gizmo === 'select' ? false : ui.gizmo); rig.setGrid(ui.grid); }
     const ro = new ResizeObserver(() => rig?.resize(box.clientWidth, box.clientHeight));
     ro.observe(box);
     last = performance.now(); raf = requestAnimationFrame(frame);
@@ -81,16 +91,18 @@
 </script>
 
 <div class="stage3d" bind:this={box}>
-  <canvas bind:this={canvas} onpointerdown={pointerdown} onpointermove={pointermove} onpointerup={pointerup}
+  <canvas bind:this={canvas} ondragover={e => { if (mode === 'design') { e.preventDefault(); e.dataTransfer!.dropEffect = 'copy'; } }}
+    ondrop={e => { if (mode !== 'design' || !rig) return; e.preventDefault(); const what = e.dataTransfer?.getData('text/x-stage'), at = rig.floorPoint(e.clientX, e.clientY); if (what && at) ondrop(what, at); }}
+    onpointerdown={pointerdown} onpointermove={pointermove} onpointerup={pointerup}
     onpointerleave={() => (hover = null)} ondblclick={() => rig?.view(camera ?? ui.camera)} aria-label="The stage in 3D: drag to look around, click to select"></canvas>
-  {#if hover}<span class="tag" style="left:{hover.x}px;top:{hover.y}px">{hover.name}</span>{/if}
+  {#if hover}<span class="pf-tag" style="left:{hover.x}px;top:{hover.y}px">{hover.name}</span>{/if}
   {#if failed}<p class="fail">3D view unavailable: {failed}</p>{/if}
 </div>
 
 <style>
   .stage3d { position: absolute; inset: 0; background: #020203; }
   canvas { display: block; width: 100%; height: 100%; touch-action: none; }
-  .tag { position: absolute; transform: translate(-50%, -160%); padding: 2px 8px; border-radius: 20px; font-size: 11px; pointer-events: none;
+  .pf-tag { position: absolute; transform: translate(-50%, -160%); padding: 2px 8px; border-radius: 20px; font-size: 11px; pointer-events: none;
     background: rgba(0,0,0,.72); box-shadow: inset 0 0 0 1px var(--line-3); backdrop-filter: blur(8px); white-space: nowrap; }
   .fail { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: var(--text-2); margin: 0; }
 </style>

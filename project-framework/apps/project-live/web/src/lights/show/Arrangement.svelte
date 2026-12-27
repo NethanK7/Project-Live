@@ -140,7 +140,7 @@
         <input class="prompt" placeholder={t?.vibe || DEFAULT_VIBE} bind:value={ui.vibe} onkeydown={e => e.key === 'Enter' && generate()} aria-label="Describe the vibe" />
         <Button variant="primary" icon="sparkle" onclick={generate}>Generate</Button>
       </div>
-      <div class="meta">
+      <div class="pf-meta">
         <div class="presets">{#each VIBES as [name, text] (name)}<button type="button" class={['pf-chip', { on: ui.vibe === text }]} onclick={() => (ui.vibe = text)}>{name}</button>{/each}</div>
         <span class="grow"></span>
         {#if t?.parsed}<div class="pf-understood"><span>Understood</span>{#each t.parsed.palette as c (c)}<i style="background:{c}"></i>{/each}
@@ -215,7 +215,7 @@
   h1 { font-size: 15px; font-weight: 600; margin-left: 6px; }
   .pf-vibe { display: grid; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
   .presets { display: flex; gap: 6px; flex-wrap: wrap; }
-  .meta { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .pf-meta { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
   .pf-chip { height: 24px; padding: 0 10px; border: 0; border-radius: 20px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--text-2); cursor: pointer; font-size: 12px; }
   .pf-chip:hover { color: var(--text); box-shadow: inset 0 0 0 1px var(--line-3); }
   .pf-chip.on { background: var(--text); color: #000; box-shadow: none; }

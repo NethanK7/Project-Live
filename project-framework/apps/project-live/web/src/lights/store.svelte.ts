@@ -47,7 +47,10 @@ export const ui = $state({
   camera: prefs.get<string>('lights.camera', 'front'),
   quality: prefs.get<'high' | 'medium' | 'low'>('lights.quality', 'high'),
   design: null as { kind: 'fixture' | 'object'; id: string | number } | null,     // what is selected in the Stage designer
-  gizmo: 'translate' as 'translate' | 'rotate',
+  gizmo: prefs.get<'select' | 'translate' | 'rotate' | 'scale'>('lights.gizmo', 'translate'),
+  house: prefs.get<number>('lights.house', 0.12),     // house lights in the Show view (0 = a dark room)
+  work: prefs.get<number>('lights.work', 0.6),        // work lights in the Stage designer
+  grid: prefs.get<boolean>('lights.grid', true),
 });
 $effect.root(() => {
   $effect(() => prefs.set('lights.tab2', ui.tab));
@@ -57,6 +60,10 @@ $effect.root(() => {
   $effect(() => prefs.set('lights.zoom', ui.zoom));
   $effect(() => prefs.set('lights.camera', ui.camera));
   $effect(() => prefs.set('lights.quality', ui.quality));
+  $effect(() => prefs.set('lights.gizmo', ui.gizmo));
+  $effect(() => prefs.set('lights.house', ui.house));
+  $effect(() => prefs.set('lights.work', ui.work));
+  $effect(() => prefs.set('lights.grid', ui.grid));
 });
 
 export const profiles = () => { const g = G(); return Object.fromEntries([...g.builtin, ...(g.profiles as any[])].map(p => [p.id, p])) as Record<string, any>; };
