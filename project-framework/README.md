@@ -38,9 +38,11 @@ packages/
     tests/                  the framework alone
   ui/                       the window side: core.js, kit.js, shell.js, app.css, ws.js
                             (served at /framework/; shipped inside the engine package)
+    svelte/                 the Svelte kit: engine bridge, controls, layout (see below)
 apps/                       apps built on the framework (not part of the package you ship)
   project-live/             Project Live: presentation software that follows the band
 examples/hello/             the smallest app
+package.json                one npm workspace: the Svelte kit and every app's web/ folder
 ```
 
 ## The idea
@@ -125,6 +127,34 @@ actions, slots, keys, palette(), settings, init(), onState() }`. The full contra
 place (no flicker, focus and iframes kept). Buttons and fields call module actions with
 `data-act`, `data-change`, `data-input` and `data-enter="module.action"`. Modules add to each other's
 screens through **slots** (`app.slot("name")`), never by importing each other.
+
+A page can also be a **component**: give the module `mount(el)` instead of `render()`. The shell
+calls it once with the empty page element and keeps the function it returns to unmount it (when the
+operator turns the module off). That is how Svelte pages live in the same shell as plain-JS ones.
+
+## Svelte kit (`packages/ui/svelte/`)
+
+For pages that need more than template strings (a timeline, a 3D view, drag and drop), write them in
+Svelte 5 + TypeScript with the kit. It uses the design tokens in `app.css`, so both kinds of page
+look the same.
+
+| | |
+|---|---|
+| `engine<State, Commands>()` | the engine as Svelte state: `S`, `L`, `lights`, `LV`, `connected`, and `send(type, fields)` type-checked against the app's contract |
+| Controls | `Button`, `Fader` (horizontal / vertical, keys, double-click reset), `Knob`, `Meter`, `Toggle`, `Select`, `Segmented`, `ColorDot` |
+| Layout | `Panel` (Resolve-style header), `Prop` (label + control), `Tabs`, `Steps` (a guided setup), `Pill`, `Empty`, `Icon` |
+| `drag(opts)` | pointer dragging with capture, as an attachment: `{@attach drag({ onMove })}` |
+
+An app builds its Svelte pages with Vite as a library (`/framework/*` stays external: the window has
+already loaded `core.js`), and the module loads the build and hands it `mount`. Project Live's
+`apps/project-live/web/` is the worked example. One npm workspace (`package.json` here) holds the kit
+and every app's web folder:
+
+```bash
+npm install            # once
+npm run build          # every app's Svelte pages
+npm run check          # types and accessibility (svelte-check)
+```
 
 ## Kits
 
