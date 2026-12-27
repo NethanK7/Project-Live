@@ -87,16 +87,21 @@ Built in Svelte (`web/src/lights/`), on four tabs:
   truss), over the song's **Arrangement** (lanes of clips under the waveform, sections and stems; drag
   and stretch clips, double-click to add, Space plays, Delete removes) or **Session** (looks × groups,
   launched on the next bar). The inspector on the right follows the selection.
-- **Stage**: a 3D planner. Start from a preset (Club, Church, Arena, Theatre, Festival) or build from
-  the **Library**: drag (or click) trusses, ring trusses, truss towers, risers, steps, columns, scenic
-  flats, LED walls, screens, performers, a drum kit, keyboards, speakers, and any fixture type onto the
-  stage. **Scene** lists everything placed. Tools: Q select · W move · E rotate · R scale · F focus ·
-  Delete · ⌘D duplicate · ⌘Z / ⇧⌘Z. Properties: exact position, size, turn and colour; LED walls and
-  screens show the live look (pixel-mapped), the lyric on air, a video or image from Media, or a colour;
-  fixtures get position, how they hang, Test. Work lights (bulb) light the set while planning; the
-  Preview strip plays your looks on it. Saved with the show (`light_stage`, fixture `pos`/`rot`); a show
-  that never had a stage starts on the Club preset. Rendering: textures with generated normal maps,
-  soft shadows, a planar reflection in the deck, volumetric beams, bloom; High / Medium / Low quality.
+- **Stage**: a 3D planner. Start from a stage type (End stage, Club / DJ, Proscenium, Thrust, In the
+  round, T-stage with a catwalk and B-stage, Festival, Arena, Worship, TV studio, Conference) or build
+  from the **Library**: drag (or click) trusses, ring trusses, truss towers, risers, steps, columns,
+  scenic flats, any number of LED walls and screens, the backline (drum kit, guitar and bass amps,
+  guitars, keyboard, grand piano, DJ booth, mic stands, wedges, speakers) and every fixture type
+  (wash, spot and beam moving heads, zoom washes, pars, LED pixel bars, blinders, fresnels, lasers,
+  strobes) onto the stage. **Scene** lists everything placed. Tools: Q select · W move · E rotate ·
+  R scale · F focus · V fly · Delete · ⌘D duplicate · ⌘Z / ⇧⌘Z. **Room lights** (Dark · Dim · Work ·
+  Full) light the whole space up or take it dark to see only the show; **✈ Fly** is a free camera
+  (drag to look, WASD, E / Q up and down, Shift faster). Properties: position, size, turn, colour;
+  LED walls show the live look, the lyric, a video or image from Media, or a colour; fixtures get
+  position, how they hang, Test. Deck shapes: end, thrust, round, T + catwalk.
+  Rendering: photoscanned PBR materials and a theatre HDRI from Poly Haven (CC0, `ui/assets3d/`),
+  clear-coat metallic-flake paint on instruments, soft shadows, a planar reflection in the deck,
+  volumetric beams, bloom; High / Medium / Low quality.
 - **Setup**: the guided way in: **Rig** (add fixtures by type with the next free DMX address, patch
   sheet, Make groups, outputs, Test each fixture, a live 3D preview) → **Songs** (audio, Analyse) →
   **Vibe** (presets or your own words, Generate for every song) → **Show** (follow the band, go).
