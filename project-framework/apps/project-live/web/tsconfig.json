@@ -1,0 +1,33 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": [
+      "svelte"
+    ],
+    "paths": {
+      "/framework/core.js": [
+        "../../../packages/ui/svelte/types/core.d.ts"
+      ],
+      "/framework/kit.js": [
+        "../../../packages/ui/svelte/types/kit.d.ts"
+      ]
+    }
+  },
+  "include": [
+    "src/**/*",
+    "../contract/types.d.ts",
+    "../../../packages/ui/svelte/**/*"
+  ]
+}
