@@ -4,8 +4,8 @@
 //   T-stage       a catwalk to a B-stage in the crowd             festival     a roof, towers, a full LED wall
 //   arena · club / DJ · worship · TV studio · conference · traverse / runway · black box · amphitheatre · pub stage
 // Metres: x across (0 = centre), y up from the floor, z toward the audience (0 = middle of the deck).
-export type ObjType = 'truss' | 'ring' | 'tower' | 'led' | 'screen' | 'riser' | 'steps' | 'column' | 'flat' | 'drums' | 'keys' | 'piano'
-  | 'amp' | 'guitar' | 'mic' | 'wedge' | 'dj' | 'speaker' | 'person';
+export type ObjType = 'truss' | 'ring' | 'tower' | 'led' | 'screen' | 'riser' | 'steps' | 'column' | 'flat' | 'drums' | 'keys' | 'synth' | 'piano'
+  | 'amp' | 'bassamp' | 'guitar' | 'acoustic' | 'electric' | 'lespaul' | 'bass' | 'mic' | 'wedge' | 'dj' | 'speaker' | 'person';
 export type Content = 'look' | 'slides' | 'colour' | 'media' | 'off';
 export type Shape = 'end' | 'thrust' | 'round' | 'tstage';
 export type StageObj = { id: string; type: ObjType; name: string; x: number; y: number; z: number; w: number; h: number; d: number; ry: number;
@@ -16,12 +16,14 @@ let n = 0;
 const id = () => 's' + Date.now().toString(36).slice(-4) + (n++).toString(36);
 export const SIZES: Record<ObjType, [number, number, number]> = {
   truss: [8, 0.3, 0.3], ring: [4, 0.3, 4], tower: [0.3, 5, 0.3], led: [4, 2.25, 0.12], screen: [3.2, 1.8, 0.05], riser: [3, 0.4, 2], steps: [1.5, 0.6, 1],
-  column: [0.6, 4, 0.6], flat: [4, 3, 0.1], drums: [1.6, 1.2, 1.4], keys: [1.3, 1, 0.5], piano: [1.5, 1, 1.9], amp: [0.75, 1.5, 0.4], guitar: [0.4, 1.05, 0.3],
-  mic: [0.4, 1.6, 0.4], wedge: [0.6, 0.35, 0.5], dj: [2, 1.05, 0.8], speaker: [0.7, 1.4, 0.6], person: [0.4, 1.6, 0.4],
+  column: [0.6, 4, 0.6], flat: [4, 3, 0.1], drums: [1.6, 1.2, 1.4], keys: [1.3, 1, 0.5], synth: [1.35, 1.28, 0.62], piano: [1.5, 1, 1.9],
+  amp: [0.75, 1.5, 0.4], bassamp: [0.68, 1.65, 0.46], guitar: [0.4, 1.05, 0.3], acoustic: [0.42, 1.08, 0.34], electric: [0.4, 1.06, 0.3],
+  lespaul: [0.4, 1.05, 0.3], bass: [0.42, 1.22, 0.32], mic: [0.4, 1.6, 0.4], wedge: [0.6, 0.35, 0.5], dj: [2, 1.05, 0.8], speaker: [0.7, 1.4, 0.6], person: [0.4, 1.6, 0.4],
 };
 export const NAMES: Record<ObjType, string> = { truss: 'Truss', ring: 'Ring truss', tower: 'Truss tower', led: 'LED wall', screen: 'Screen', riser: 'Riser', steps: 'Steps',
-  column: 'Column', flat: 'Scenic flat', drums: 'Drum kit', keys: 'Keyboard', piano: 'Grand piano', amp: 'Guitar amp', guitar: 'Guitar', mic: 'Mic stand',
-  wedge: 'Wedge monitor', dj: 'DJ booth', speaker: 'Speaker', person: 'Mic stand' };
+  column: 'Column', flat: 'Scenic flat', drums: 'Drum kit', keys: 'Keyboard', synth: 'Dual synth', piano: 'Grand piano',
+  amp: 'Guitar amp', bassamp: 'Bass amp', guitar: 'Electric guitar', acoustic: 'Acoustic guitar', electric: 'Electric (S-style)',
+  lespaul: 'Electric (LP-style)', bass: 'Bass guitar', mic: 'Mic stand', wedge: 'Wedge monitor', dj: 'DJ booth', speaker: 'Speaker', person: 'Mic stand' };
 export function obj(type: ObjType, x: number, y: number, z: number, more: Partial<StageObj> = {}): StageObj {
   const [w, h, d] = SIZES[type];
   return { id: id(), type, name: NAMES[type], x, y, z, w, h, d, ry: 0, ...(type === 'led' || type === 'screen' ? { content: 'look' as const, media: null } : {}), color: null, ...more };
@@ -30,8 +32,8 @@ export function obj(type: ObjType, x: number, y: number, z: number, more: Partia
 /** A band's backline on a deck at height `y`: drum riser, amps, keys, mics with wedges. */
 function band(y: number, depth: number, { mics = 3, keys = true, piano = false, front = 1.4 } = {}): StageObj[] {
   const back = -depth / 2 + 1.5, out: StageObj[] = [obj('riser', 0, y, back, { w: 3, d: 2.2, name: 'Drum riser' }), obj('drums', 0, y + 0.4, back)];
-  out.push(obj('amp', -2.6, y, back + 0.2, { name: 'Guitar amp' }), obj('amp', 2.6, y, back + 0.2, { name: 'Bass amp', color: '#1a1d26' }));
-  out.push(obj('guitar', -2.0, y, back + 0.9), obj('guitar', 2.0, y, back + 0.9, { name: 'Bass', color: '#1b3a7a' }));
+  out.push(obj('amp', -2.6, y, back + 0.2, { name: 'Guitar amp' }), obj('bassamp', 2.6, y, back + 0.2, { name: 'Bass amp', color: '#1a1d26' }));
+  out.push(obj('electric', -2.0, y, back + 0.9, { name: 'Electric guitar' }), obj('bass', 2.0, y, back + 0.9, { name: 'Bass guitar', color: '#1b3a7a' }));
   if (keys) out.push(obj('keys', 3.6, y, back + 1.6, { ry: -25 }));
   if (piano) out.push(obj('piano', -3.6, y, back + 1.8, { ry: 20 }));
   const xs = mics === 5 ? [-3, -1.5, 0, 1.5, 3] : mics === 1 ? [0] : [-2.4, 0, 2.4];

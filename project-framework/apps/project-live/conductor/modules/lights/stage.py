@@ -11,10 +11,13 @@ TYPES = {        # type -> default size (w, h, d). "person" is only kept so olde
     "truss": (8.0, 0.3, 0.3), "ring": (4.0, 0.3, 4.0), "tower": (0.3, 5.0, 0.3), "led": (4.0, 2.25, 0.12),
     "screen": (3.2, 1.8, 0.05), "riser": (3.0, 0.4, 2.0), "steps": (1.5, 0.6, 1.0), "column": (0.6, 4.0, 0.6),
     "flat": (4.0, 3.0, 0.1), "drums": (1.6, 1.2, 1.4), "keys": (1.4, 1.0, 0.6), "person": (0.5, 1.75, 0.4),
-    "speaker": (0.7, 1.4, 0.6), "amp": (0.75, 1.5, 0.4), "guitar": (0.4, 1.05, 0.3), "mic": (0.4, 1.6, 0.4),
-    "wedge": (0.6, 0.35, 0.5), "dj": (2.0, 1.05, 0.8), "piano": (1.5, 1.0, 1.9),
+    "speaker": (0.7, 1.4, 0.6), "amp": (0.75, 1.5, 0.4), "bassamp": (0.68, 1.65, 0.46),
+    "guitar": (0.4, 1.05, 0.3), "acoustic": (0.42, 1.08, 0.34), "electric": (0.4, 1.06, 0.3),
+    "lespaul": (0.4, 1.05, 0.3), "bass": (0.42, 1.22, 0.32), "synth": (1.35, 1.28, 0.62),
+    "mic": (0.4, 1.6, 0.4), "wedge": (0.6, 0.35, 0.5), "dj": (2.0, 1.05, 0.8), "piano": (1.5, 1.0, 1.9),
 }
-COLOURED = ("truss", "ring", "tower", "riser", "steps", "column", "flat", "speaker", "amp", "wedge", "dj", "piano", "drums", "guitar")
+COLOURED = ("truss", "ring", "tower", "riser", "steps", "column", "flat", "speaker", "amp", "bassamp",
+            "wedge", "dj", "piano", "drums", "guitar", "acoustic", "electric", "lespaul", "bass", "synth")
 FLOORS = ("black", "blackdeck", "wood", "gloss", "concrete", "rubber")
 WALLS = ("black", "curtain", "brick", "plaster", "led")
 SHAPES = ("end", "thrust", "round", "tstage")     # end stage, thrust into the audience, in the round, T with a catwalk
@@ -39,7 +42,7 @@ def clean_object(o):
     out = {"id": str(o.get("id") or "s" + uuid.uuid4().hex[:7])[:16], "type": t, "name": str(o.get("name") or t.title())[:32],
            "x": _num(o.get("x"), -60, 60, 0.0), "y": _num(o.get("y"), 0, 30, 0.0), "z": _num(o.get("z"), -60, 60, 0.0),
            "w": _num(o.get("w"), 0.05, 60, w), "h": _num(o.get("h"), 0.05, 30, h), "d": _num(o.get("d"), 0.02, 60, d),
-           "ry": _num(o.get("ry"), -360, 360, 0.0)}
+           "ry": _num(o.get("ry"), -360, 360, 0.0), "locked": bool(o.get("locked")), "hidden": bool(o.get("hidden"))}
     if t in COLOURED or t in ("led", "screen"):
         c = str(o.get("color") or "")
         out["color"] = c if re.fullmatch(r"#[0-9a-fA-F]{6}", c) else None

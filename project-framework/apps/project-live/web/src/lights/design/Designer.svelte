@@ -8,7 +8,7 @@
   import { defaultPos, toPlot, type Moved } from '../stage3d/rig3d';
   import Stage3D from '../show/Stage3D.svelte';
   import Num from './Num.svelte';
-  import { alongTruss, POSITIONS, snapToTruss, type Rig } from '../stage3d/positions';
+  import { alongTruss, COMBOS, POSITIONS, snapToTruss, type Rig } from '../stage3d/positions';
   import RoomLights from '../show/RoomLights.svelte';
 
   const stage = $derived(G().stage as unknown as Stage);
@@ -149,9 +149,9 @@
   const WALLS: [string, string][] = [['curtain', 'Curtain'], ['black', 'Black drape'], ['brick', 'Brick'], ['plaster', 'Plaster'], ['led', 'LED wall']];
   const SHAPES: [string, string][] = [['end', 'End'], ['thrust', 'Thrust'], ['round', 'Round'], ['tstage', 'T + catwalk']];
   const SECTIONS: [string, ObjType[]][] = [['Structure', ['truss', 'ring', 'tower', 'riser', 'steps', 'column', 'flat']], ['Video', ['led', 'screen']],
-    ['Band & DJ', ['drums', 'amp', 'guitar', 'keys', 'piano', 'dj', 'mic', 'wedge', 'speaker']]];
+    ['Band & DJ', ['drums', 'amp', 'bassamp', 'acoustic', 'electric', 'lespaul', 'bass', 'keys', 'synth', 'piano', 'dj', 'mic', 'wedge', 'speaker']]];
   const GLYPH: Record<string, string> = { truss: '⊞', ring: '◯', tower: '▥', led: '▦', screen: '▭', riser: '▬', steps: '◢', column: '▮', flat: '▯', drums: '◎', keys: '▤',
-    piano: '♪', amp: '◫', guitar: '♫', mic: '⍑', wedge: '◺', dj: '◉', speaker: '◘', person: '⍑' };
+    synth: '▥', piano: '♪', amp: '◫', bassamp: '◰', guitar: '♫', acoustic: '♬', electric: '⚡', lespaul: '♩', bass: '♭', mic: '⍑', wedge: '◺', dj: '◉', speaker: '◘', person: '⍑' };
   const KIND: Record<string, [string, string]> = { mover: ['Moving heads', '◉'], par: ['Pars, bars & lasers', '●'], strobe: ['Strobes & blinders', '✦'], dimmer: ['Theatre lanterns', '◐'], fx: ['Effects', '☁'] };
   const MODEL_ICON: Record<string, string> = { wash: '◉', spot: '◎', beam: '│', par: '●', bar: '▬', blinder: '◍', strobe: '✦', fresnel: '◐', laser: '⟋', fx: '☁' };
   const fixtureTypes = $derived.by(() => {                // the fixture library, by kind (movers first)
@@ -174,6 +174,10 @@
         <section><h4>Start from</h4>
           <div class="presets">{#each Object.entries(PRESETS) as [id, p] (id)}
             <button type="button" class={['preset', { on: stage.preset === id }]} title={p.hint} onclick={() => preset(id)}><b>{p.title}</b><span>{p.hint}</span></button>{/each}</div>
+        </section>
+        <section><h4>Band & light combos</h4>
+          <div class="presets">{#each Object.entries(COMBOS) as [id, p] (id)}
+            <button type="button" class="preset" title={p.hint} onclick={() => applyRig(p.make(stage))}><b>{p.title}</b><span>{p.hint}</span></button>{/each}</div>
         </section>
         <section><h4>Lighting positions</h4>
           <div class="presets">{#each Object.entries(POSITIONS) as [id, p] (id)}

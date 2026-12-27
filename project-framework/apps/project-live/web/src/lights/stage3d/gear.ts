@@ -7,7 +7,7 @@ import { blackMetal, brass, chrome, flakePaint, grilleCloth, model, plastic, sca
 import type { StageObj } from './presets';
 
 type B = (o: StageObj, shadows: boolean) => THREE.Group;
-const mesh = (g: THREE.BufferGeometry, m: THREE.Material, s: boolean, at: [number, number, number] = [0, 0, 0]) => {
+const mesh = (g: THREE.BufferGeometry, m: THREE.Material | THREE.Material[], s: boolean, at: [number, number, number] = [0, 0, 0]) => {
   const x = new THREE.Mesh(g, m); x.position.set(...at); x.castShadow = x.receiveShadow = s; return x;
 };
 const tint = (o: StageObj, d: THREE.ColorRepresentation) => new THREE.Color(o.color || d);
@@ -110,20 +110,148 @@ const B: Record<string, B> = {
     g.add(mesh(new THREE.SphereGeometry(0.008, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff2a1a }), false, [o.w * 0.42, cab + 0.02 + head * 0.55, o.d * 0.32 + 0.01]));   // power lamp
     return g;
   },
-  guitar: (o, s) => {                          // an electric guitar on a stand
-    const g = new THREE.Group(), k = o.h / 1.05, body = new THREE.Shape();
+  bassamp: (o, s) => {                         // tall 8x10 bass cabinet with brushed-silver head
+    const g = new THREE.Group(), cab = o.h * 0.78, head = o.h - cab - 0.025;
+    g.add(mesh(new THREE.BoxGeometry(o.w, cab, o.d), tolex(1.4), s, [0, cab / 2, 0]));
+    g.add(mesh(new THREE.PlaneGeometry(o.w * 0.88, cab * 0.9), grilleCloth(), false, [0, cab / 2, o.d / 2 + 0.002]));
+    const coneMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.75 });
+    for (let row = 0; row < 4; row++) for (const sx of [-1, 1]) {
+      const spk = mesh(new THREE.CircleGeometry(o.w * 0.16, 20), coneMat, false, [sx * o.w * 0.21, cab * (0.16 + row * 0.225), o.d / 2 + 0.003]);
+      g.add(spk);
+    }
+    for (const sx of [-1, 1]) g.add(mesh(new THREE.BoxGeometry(0.03, 0.24, 0.04), chrome(), false, [sx * (o.w / 2 + 0.015), cab * 0.62, 0]));
+    g.add(mesh(new THREE.BoxGeometry(o.w * 0.96, head, o.d * 0.78), tolex(), s, [0, cab + 0.025 + head / 2, -o.d * 0.06]));
+    g.add(mesh(new THREE.PlaneGeometry(o.w * 0.88, head * 0.48), chrome(), false, [0, cab + 0.025 + head * 0.52, o.d * 0.33 + 0.002]));
+    for (let i = 0; i < 9; i++) {
+      const k = mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.02, 12), plastic(0x111114), false, [-o.w * 0.36 + i * o.w * 0.088, cab + 0.025 + head * 0.52, o.d * 0.33 + 0.012]);
+      k.rotation.x = Math.PI / 2; g.add(k);
+    }
+    g.add(mesh(new THREE.SphereGeometry(0.009, 8, 8), new THREE.MeshBasicMaterial({ color: 0x0a84ff, toneMapped: false }), false, [o.w * 0.4, cab + 0.025 + head * 0.52, o.d * 0.33 + 0.012]));
+    return g;
+  },
+  acoustic: (o, s) => {                        // dreadnought acoustic guitar on a stand
+    const g = new THREE.Group(), k = o.h / 1.08, body = new THREE.Shape();
+    body.moveTo(0, 0); body.bezierCurveTo(0.22, 0, 0.23, 0.2, 0.145, 0.28); body.bezierCurveTo(0.115, 0.32, 0.155, 0.38, 0.165, 0.44);
+    body.bezierCurveTo(0.17, 0.52, 0.06, 0.535, 0.032, 0.52); body.lineTo(-0.032, 0.52); body.bezierCurveTo(-0.06, 0.535, -0.17, 0.52, -0.165, 0.44);
+    body.bezierCurveTo(-0.155, 0.38, -0.115, 0.32, -0.145, 0.28); body.bezierCurveTo(-0.23, 0.2, -0.22, 0, 0, 0);
+    const spruce = new THREE.MeshStandardMaterial({ ...scanned('wood', 0.4, 0.6), color: tint(o, 0xc88e52), roughness: 0.42 });
+    const sideWood = new THREE.MeshStandardMaterial({ ...scanned('wood', 0.4), color: new THREE.Color(0x5c341d), roughness: 0.48 });
+    const rose = new THREE.MeshStandardMaterial({ color: 0x2c1b14, roughness: 0.55 });
+    const gtr = new THREE.Group();
+    const b = mesh(new THREE.ExtrudeGeometry(body, { depth: 0.105, bevelEnabled: true, bevelSize: 0.006, bevelThickness: 0.006, bevelSegments: 2 }), [spruce, sideWood], s);
+    b.position.z = -0.052; gtr.add(b);
+    // sound hole + cream rosette + tortoise pickguard + bridge
+    gtr.add(mesh(new THREE.CircleGeometry(0.052, 28), new THREE.MeshStandardMaterial({ color: 0x0c0907, roughness: 1 }), false, [0, 0.35, 0.06]));
+    gtr.add(mesh(new THREE.RingGeometry(0.052, 0.06, 32), new THREE.MeshStandardMaterial({ color: 0xead8b8, roughness: 0.4 }), false, [0, 0.35, 0.061]));
+    const pg = mesh(new THREE.CircleGeometry(0.068, 24, -Math.PI * 0.65, Math.PI * 0.9), new THREE.MeshStandardMaterial({ color: 0x3b170e, roughness: 0.35 }), false, [0.055, 0.3, 0.06]);
+    gtr.add(pg);
+    gtr.add(mesh(new THREE.BoxGeometry(0.14, 0.028, 0.012), rose, false, [0, 0.16, 0.062]));
+    gtr.add(mesh(new THREE.BoxGeometry(0.072, 0.005, 0.014), plastic(0xf4f0e8), false, [0, 0.164, 0.065]));
+    // neck, fretboard, frets, headstock, 6 tuners & strings
+    gtr.add(mesh(new THREE.BoxGeometry(0.048, 0.44, 0.026), sideWood, s, [0, 0.72, 0.025]));
+    gtr.add(mesh(new THREE.BoxGeometry(0.05, 0.46, 0.008), rose, false, [0, 0.71, 0.041]));
+    gtr.add(mesh(new THREE.BoxGeometry(0.078, 0.155, 0.018), sideWood, s, [0, 0.99, 0.018]));
+    gtr.children.at(-1)!.rotation.x = -0.22;
+    for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) {
+      const peg = mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.018, 10), chrome(), false, [sx * 0.046, 0.945 + i * 0.042, 0.016 - i * 0.007]);
+      peg.rotation.z = Math.PI / 2; gtr.add(peg);
+    }
+    for (let i = 0; i < 6; i++) gtr.add(mesh(new THREE.CylinderGeometry(0.0011, 0.0011, 0.78, 4), brass(), false, [-0.014 + i * 0.0056, 0.55, 0.062]));
+    gtr.scale.setScalar(k); gtr.position.set(0, 0.08 * k, 0); gtr.rotation.x = -0.14; g.add(gtr);
+    const leg = (a: number) => { const m = mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.34, 6), blackMetal(), s, [Math.sin(a) * 0.13, 0.05, Math.cos(a) * 0.13 - 0.06]); m.rotation.set(Math.cos(a) * 1.2, 0, -Math.sin(a) * 1.2); return m; };
+    g.add(leg(0), leg(2.1), leg(-2.1), mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.62 * k, 6), blackMetal(), s, [0, 0.41 * k, -0.1]));
+    return g;
+  },
+  electric: (o, s) => {                        // double-cutaway S-style electric guitar
+    const g = new THREE.Group(), k = o.h / 1.06, body = new THREE.Shape();
     body.moveTo(0, 0); body.bezierCurveTo(0.2, 0, 0.21, 0.16, 0.15, 0.22); body.bezierCurveTo(0.12, 0.26, 0.15, 0.33, 0.17, 0.38);
     body.bezierCurveTo(0.18, 0.46, 0.08, 0.47, 0.05, 0.42); body.lineTo(-0.05, 0.42); body.bezierCurveTo(-0.08, 0.47, -0.18, 0.46, -0.17, 0.38);
     body.bezierCurveTo(-0.15, 0.33, -0.12, 0.26, -0.15, 0.22); body.bezierCurveTo(-0.21, 0.16, -0.2, 0, 0, 0);
-    const paint = flakePaint(tint(o, 0x8a1020), 0.35), wood = new THREE.MeshStandardMaterial({ ...scanned('wood', 0.3), roughness: 0.5 });
+    const paint = flakePaint(tint(o, 0xb21828), 0.32), maple = new THREE.MeshStandardMaterial({ ...scanned('wood', 0.3), color: 0xe6c89e, roughness: 0.45 });
     const gtr = new THREE.Group();
-    const b = mesh(new THREE.ExtrudeGeometry(body, { depth: 0.045, bevelEnabled: true, bevelSize: 0.008, bevelThickness: 0.008, bevelSegments: 3 }), paint, s); b.position.z = -0.022; gtr.add(b);
-    gtr.add(mesh(new THREE.BoxGeometry(0.05, 0.46, 0.025), wood, s, [0, 0.64, 0.01]), mesh(new THREE.BoxGeometry(0.08, 0.17, 0.018), paint, s, [0, 0.95, 0.005]));
-    gtr.add(mesh(new THREE.BoxGeometry(0.11, 0.08, 0.012), plastic(0xf2f2f2), false, [0, 0.2, 0.032]), mesh(new THREE.BoxGeometry(0.07, 0.03, 0.014), chrome(), false, [0, 0.1, 0.03]));
-    for (let i = 0; i < 6; i++) gtr.add(mesh(new THREE.CylinderGeometry(0.0012, 0.0012, 0.8, 4), chrome(), false, [-0.012 + i * 0.005, 0.5, 0.03]));
+    const b = mesh(new THREE.ExtrudeGeometry(body, { depth: 0.044, bevelEnabled: true, bevelSize: 0.009, bevelThickness: 0.009, bevelSegments: 3 }), paint, s); b.position.z = -0.022; gtr.add(b);
+    // 3-ply pickguard, 3 single-coil pickups, knobs, tremolo bridge
+    gtr.add(mesh(new THREE.BoxGeometry(0.135, 0.24, 0.008), plastic(0xf4f0e4), false, [0.012, 0.23, 0.03]));
+    for (let i = 0; i < 3; i++) gtr.add(mesh(new THREE.BoxGeometry(0.072, 0.018, 0.012), plastic(0xffffff), false, [0, 0.185 + i * 0.068, 0.036]));
+    for (let i = 0; i < 3; i++) { const kn = mesh(new THREE.CylinderGeometry(0.011, 0.012, 0.014, 12), plastic(0xeeeadd), false, [0.095 - i * 0.008, 0.11 + i * 0.038, 0.036]); kn.rotation.x = Math.PI / 2; gtr.add(kn); }
+    gtr.add(mesh(new THREE.BoxGeometry(0.078, 0.034, 0.016), chrome(), false, [0, 0.105, 0.032]));
+    gtr.add(mesh(new THREE.BoxGeometry(0.046, 0.48, 0.024), maple, s, [0, 0.65, 0.01]), mesh(new THREE.BoxGeometry(0.066, 0.17, 0.018), maple, s, [0.008, 0.96, 0.008]));
+    for (let i = 0; i < 6; i++) { const peg = mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.018, 8), chrome(), false, [-0.032, 0.9 + i * 0.024, 0.01]); peg.rotation.z = Math.PI / 2; gtr.add(peg); }
+    for (let i = 0; i < 6; i++) gtr.add(mesh(new THREE.CylinderGeometry(0.0011, 0.0011, 0.82, 4), chrome(), false, [-0.0125 + i * 0.005, 0.51, 0.036]));
     gtr.scale.setScalar(k); gtr.position.set(0, 0.08 * k, 0); gtr.rotation.x = -0.12; g.add(gtr);
     const leg = (a: number) => { const m = mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.35, 6), blackMetal(), s, [Math.sin(a) * 0.12, 0.05, Math.cos(a) * 0.12 - 0.05]); m.rotation.set(Math.cos(a) * 1.2, 0, -Math.sin(a) * 1.2); return m; };
-    g.add(leg(0), leg(2.1), leg(-2.1), mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.6 * k, 6), blackMetal(), s, [0, 0.4 * k, -0.08]));
+    g.add(leg(0), leg(2.1), leg(-2.1), mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.62 * k, 6), blackMetal(), s, [0, 0.41 * k, -0.08]));
+    return g;
+  },
+  lespaul: (o, s) => {                         // single-cutaway LP-style electric guitar with dual humbuckers
+    const g = new THREE.Group(), k = o.h / 1.05, body = new THREE.Shape();
+    body.moveTo(0, 0); body.bezierCurveTo(0.205, 0, 0.215, 0.16, 0.14, 0.23); body.bezierCurveTo(0.11, 0.26, 0.155, 0.33, 0.155, 0.4);
+    body.bezierCurveTo(0.15, 0.47, 0.075, 0.46, 0.05, 0.41); body.lineTo(-0.045, 0.42); body.bezierCurveTo(-0.11, 0.46, -0.16, 0.41, -0.15, 0.32);
+    body.bezierCurveTo(-0.14, 0.26, -0.16, 0.22, -0.19, 0.18); body.bezierCurveTo(-0.22, 0.1, -0.2, 0, 0, 0);
+    const paint = flakePaint(tint(o, 0xb86a1c), 0.28), mahog = new THREE.MeshStandardMaterial({ color: 0x3b1e12, roughness: 0.45 });
+    const gtr = new THREE.Group();
+    const b = mesh(new THREE.ExtrudeGeometry(body, { depth: 0.054, bevelEnabled: true, bevelSize: 0.01, bevelThickness: 0.01, bevelSegments: 3 }), paint, s); b.position.z = -0.027; gtr.add(b);
+    for (const y of [0.18, 0.285]) {
+      gtr.add(mesh(new THREE.BoxGeometry(0.09, 0.046, 0.008), plastic(0xefe4cc), false, [0, y, 0.036]));
+      gtr.add(mesh(new THREE.BoxGeometry(0.074, 0.034, 0.014), chrome(), false, [0, y, 0.04]));
+    }
+    for (const [x, y] of [[0.085, 0.14], [0.125, 0.11], [0.095, 0.075], [0.135, 0.06]]) {
+      const kn = mesh(new THREE.CylinderGeometry(0.012, 0.013, 0.016, 14), brass(), false, [x, y, 0.04]); kn.rotation.x = Math.PI / 2; gtr.add(kn);
+    }
+    gtr.add(mesh(new THREE.BoxGeometry(0.08, 0.024, 0.016), chrome(), false, [0, 0.115, 0.039]));
+    gtr.add(mesh(new THREE.BoxGeometry(0.048, 0.45, 0.026), mahog, s, [0, 0.63, 0.01]), mesh(new THREE.BoxGeometry(0.076, 0.155, 0.02), plastic(0x0c0c0f), s, [0, 0.93, 0.005]));
+    gtr.children.at(-1)!.rotation.x = -0.2;
+    for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) {
+      const peg = mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.018, 8), chrome(), false, [sx * 0.045, 0.885 + i * 0.04, 0.005 - i * 0.006]); peg.rotation.z = Math.PI / 2; gtr.add(peg);
+    }
+    for (let i = 0; i < 6; i++) gtr.add(mesh(new THREE.CylinderGeometry(0.0012, 0.0012, 0.78, 4), chrome(), false, [-0.0125 + i * 0.005, 0.5, 0.045]));
+    gtr.scale.setScalar(k); gtr.position.set(0, 0.08 * k, 0); gtr.rotation.x = -0.12; g.add(gtr);
+    const leg = (a: number) => { const m = mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.35, 6), blackMetal(), s, [Math.sin(a) * 0.12, 0.05, Math.cos(a) * 0.12 - 0.05]); m.rotation.set(Math.cos(a) * 1.2, 0, -Math.sin(a) * 1.2); return m; };
+    g.add(leg(0), leg(2.1), leg(-2.1), mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.62 * k, 6), blackMetal(), s, [0, 0.41 * k, -0.08]));
+    return g;
+  },
+  bass: (o, s) => {                            // 4-string P/J bass guitar (longer scale & heavier hardware)
+    const g = new THREE.Group(), k = o.h / 1.22, body = new THREE.Shape();
+    body.moveTo(0, 0); body.bezierCurveTo(0.22, 0, 0.225, 0.18, 0.155, 0.25); body.bezierCurveTo(0.125, 0.29, 0.16, 0.37, 0.18, 0.43);
+    body.bezierCurveTo(0.185, 0.51, 0.075, 0.52, 0.045, 0.46); body.lineTo(-0.045, 0.46); body.bezierCurveTo(-0.08, 0.52, -0.19, 0.5, -0.175, 0.41);
+    body.bezierCurveTo(-0.15, 0.35, -0.125, 0.28, -0.16, 0.23); body.bezierCurveTo(-0.225, 0.16, -0.22, 0, 0, 0);
+    const paint = flakePaint(tint(o, 0x16396e), 0.3), rose = new THREE.MeshStandardMaterial({ color: 0x2b1b14, roughness: 0.55 });
+    const gtr = new THREE.Group();
+    const b = mesh(new THREE.ExtrudeGeometry(body, { depth: 0.048, bevelEnabled: true, bevelSize: 0.009, bevelThickness: 0.009, bevelSegments: 3 }), paint, s); b.position.z = -0.024; gtr.add(b);
+    gtr.add(mesh(new THREE.BoxGeometry(0.145, 0.26, 0.008), plastic(0x141418), false, [0.015, 0.23, 0.032]));
+    gtr.add(mesh(new THREE.BoxGeometry(0.08, 0.024, 0.014), plastic(0x0a0a0c), false, [0, 0.25, 0.038]));
+    gtr.add(mesh(new THREE.BoxGeometry(0.085, 0.02, 0.014), plastic(0x0a0a0c), false, [0, 0.16, 0.038]));
+    gtr.add(mesh(new THREE.BoxGeometry(0.04, 0.12, 0.008), chrome(), false, [0.105, 0.125, 0.035]));
+    for (let i = 0; i < 3; i++) { const kn = mesh(new THREE.CylinderGeometry(0.012, 0.013, 0.015, 12), chrome(), false, [0.105, 0.09 + i * 0.035, 0.041]); kn.rotation.x = Math.PI / 2; gtr.add(kn); }
+    gtr.add(mesh(new THREE.BoxGeometry(0.086, 0.036, 0.018), chrome(), false, [0, 0.085, 0.035]));
+    gtr.add(mesh(new THREE.BoxGeometry(0.046, 0.62, 0.026), rose, s, [0, 0.76, 0.01]), mesh(new THREE.BoxGeometry(0.082, 0.19, 0.02), new THREE.MeshStandardMaterial({ ...scanned('wood', 0.3), color: 0xe2c396, roughness: 0.45 }), s, [0.01, 1.12, 0.008]));
+    for (let i = 0; i < 4; i++) { const peg = mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.02, 10), chrome(), false, [-0.042, 1.055 + i * 0.042, 0.01]); peg.rotation.z = Math.PI / 2; gtr.add(peg); }
+    for (let i = 0; i < 4; i++) gtr.add(mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.99, 6), chrome(), false, [-0.013 + i * 0.0087, 0.58, 0.04]));
+    gtr.scale.setScalar(k); gtr.position.set(0, 0.08 * k, 0); gtr.rotation.x = -0.12; g.add(gtr);
+    const leg = (a: number) => { const m = mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.36, 6), blackMetal(), s, [Math.sin(a) * 0.13, 0.05, Math.cos(a) * 0.13 - 0.05]); m.rotation.set(Math.cos(a) * 1.2, 0, -Math.sin(a) * 1.2); return m; };
+    g.add(leg(0), leg(2.1), leg(-2.1), mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.72 * k, 6), blackMetal(), s, [0, 0.46 * k, -0.09]));
+    return g;
+  },
+  guitar: (o, s) => B.electric(o, s),           // legacy "guitar" renders as our upgraded S-style electric
+  synth: (o, s) => {                           // dual-tier stage synth rig on a Z-stand
+    const g = new THREE.Group(), m = blackMetal(), low = o.h * 0.64, high = o.h * 0.9;
+    for (const sx of [-1, 1]) {
+      g.add(mesh(new THREE.BoxGeometry(0.036, low, 0.036), m, s, [sx * o.w * 0.36, low / 2, -0.05]));
+      g.add(mesh(new THREE.BoxGeometry(0.04, 0.036, o.d * 0.85), m, s, [sx * o.w * 0.36, 0.018, 0]));
+      const riser = mesh(new THREE.BoxGeometry(0.03, high - low + 0.08, 0.03), m, s, [sx * o.w * 0.36, (low + high) / 2, -0.16]); riser.rotation.x = 0.25; g.add(riser);
+    }
+    const board = (w: number, y: number, z: number, tilt: number, col: THREE.ColorRepresentation) => {
+      const k = new THREE.Group(); k.position.set(0, y, z); k.rotation.x = tilt;
+      k.add(mesh(new THREE.BoxGeometry(w, 0.09, 0.34), plastic(col), s, [0, 0.045, 0]));
+      k.add(mesh(new THREE.BoxGeometry(w * 0.86, 0.014, 0.14), new THREE.MeshStandardMaterial({ color: 0xf4f4f2, roughness: 0.3 }), false, [0, 0.095, 0.08]));
+      const n = Math.round(w * 28);
+      for (let i = 0; i < n; i++) if ([1, 3, 6, 8, 10].includes(i % 12)) k.add(mesh(new THREE.BoxGeometry(w * 0.86 / n * 0.62, 0.018, 0.085), plastic(0x080808), false, [-w * 0.43 + (i + 0.5) * w * 0.86 / n, 0.108, 0.055]));
+      for (let i = 0; i < 8; i++) k.add(mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.014, 10), chrome(), false, [-w * 0.35 + i * 0.06, 0.1, -0.09]));
+      k.add(mesh(new THREE.BoxGeometry(0.07, 0.008, 0.03), new THREE.MeshBasicMaterial({ color: 0x0a84ff, toneMapped: false }), false, [w * 0.28, 0.095, -0.09]));
+      g.add(k);
+    };
+    board(o.w, low, 0.04, 0, tint(o, 0x16161a));
+    board(o.w * 0.78, high, -0.14, 0.32, 0x6b1414);
     return g;
   },
   mic: (o, s) => {                             // a boom mic stand

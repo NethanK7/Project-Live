@@ -49,6 +49,93 @@ export const POSITIONS: Record<string, { title: string; hint: string; make: (st:
       { profile: 'spark', pos: [s * (st.width / 2 - 2.2), st.deck, st.depth / 2 - 0.5], rot: null }]) as Rig['fixtures'] }) },
 };
 
+/** Instrument + lighting combos: drop real gear onto the deck wired to matched DMX fixtures & a group. */
+export const COMBOS: Record<string, { title: string; hint: string; make: (st: Stage) => Rig }> = {
+  drumrig: { title: 'Drums + back ring', hint: 'Drum riser, 5-piece kit, 4 beam movers fanning behind & twin wash lights', make: st => {
+    const z = -st.depth / 2 + 1.8, y = st.deck;
+    return {
+      group: 'Drums',
+      objects: [obj('riser', 0, y, z, { w: 3.2, d: 2.2, name: 'Drum riser' }), obj('drums', 0, y + 0.4, z, { name: 'Drum kit' })],
+      fixtures: [
+        ...[-1.8, -0.6, 0.6, 1.8].map(x => ({ profile: 'beam', pos: [x, y + 0.05, z - 1.35] as [number, number, number], rot: [162, x * -10] as [number, number] })),
+        ...[-1.3, 1.3].map(x => ({ profile: 'zoomwash', pos: [x, y + 4.4, z + 0.5] as [number, number, number], rot: [-18, x * -12] as [number, number] })),
+      ],
+    };
+  } },
+  acousticrig: { title: 'Acoustic duo', hint: 'Two acoustic guitars, boom mics, wedges, warm front keys & soft amber wash', make: st => {
+    const z = st.depth / 2 - 2.4, y = st.deck;
+    return {
+      group: 'Acoustic',
+      objects: [
+        obj('acoustic', -1.8, y, z - 0.5, { name: 'Acoustic 1', ry: 12 }), obj('acoustic', 1.8, y, z - 0.5, { name: 'Acoustic 2', ry: -12, color: '#9c6234' }),
+        obj('mic', -1.4, y, z + 0.25, { ry: 180, name: 'Vocal 1' }), obj('mic', 1.4, y, z + 0.25, { ry: 180, name: 'Vocal 2' }),
+        obj('wedge', -1.4, y, z + 1.05, { ry: 180 }), obj('wedge', 1.4, y, z + 1.05, { ry: 180 }),
+      ],
+      fixtures: [
+        ...[-1.5, 1.5].map(x => ({ profile: 'ers', pos: [x, y + 4.8, z + 3.2] as [number, number, number], rot: [48, 0] as [number, number] })),
+        ...[-2.2, 2.2].map(x => ({ profile: 'drgbw', pos: [x, y + 0.05, z - 0.9] as [number, number, number], rot: [165, 0] as [number, number] })),
+      ],
+    };
+  } },
+  guitarstack: { title: 'Guitar hero rig', hint: '4×12 amp stack, S-style & LP electrics, floor uplight & overhead spot', make: st => {
+    const x = -Math.min(3.2, st.width * 0.28), z = -st.depth / 2 + 2.1, y = st.deck;
+    return {
+      group: 'Guitar rig',
+      objects: [
+        obj('amp', x, y, z, { name: 'Guitar stack' }),
+        obj('electric', x - 0.85, y, z + 0.75, { ry: 18, name: 'S-style electric' }),
+        obj('lespaul', x + 0.85, y, z + 0.75, { ry: -18, name: 'LP-style electric' }),
+      ],
+      fixtures: [
+        { profile: 'spot16', pos: [x, y + 4.8, z + 1.6], rot: [22, 0] },
+        { profile: 'drgbw', pos: [x - 0.55, y + 0.05, z + 0.5], rot: [158, -15] },
+        { profile: 'drgbw', pos: [x + 0.55, y + 0.05, z + 0.5], rot: [158, 15] },
+      ],
+    };
+  } },
+  bassrig: { title: 'Bass rig', hint: 'Tall 8×10 bass stack, 4-string bass, deep floor uplights & overhead wash', make: st => {
+    const x = Math.min(3.2, st.width * 0.28), z = -st.depth / 2 + 2.1, y = st.deck;
+    return {
+      group: 'Bass rig',
+      objects: [
+        obj('bassamp', x, y, z, { name: 'Bass 8×10 stack' }),
+        obj('bass', x - 0.85, y, z + 0.75, { ry: 16, name: 'Bass guitar', color: '#16396e' }),
+      ],
+      fixtures: [
+        { profile: 'zoomwash', pos: [x, y + 4.8, z + 1.5], rot: [20, 0] },
+        { profile: 'drgbw', pos: [x - 0.45, y + 0.05, z + 0.45], rot: [162, -10] },
+        { profile: 'drgbw', pos: [x + 0.45, y + 0.05, z + 0.45], rot: [162, 10] },
+      ],
+    };
+  } },
+  keysrig: { title: 'Keys & synth rig', hint: 'Dual-tier synth rig, overhead pixel bar & twin wash movers framing the keys', make: st => {
+    const x = Math.min(3.4, st.width * 0.3), z = -st.depth / 2 + 2.8, y = st.deck;
+    return {
+      group: 'Keys rig',
+      objects: [obj('synth', x, y, z, { ry: -24, name: 'Dual synth' }), obj('wedge', x - 0.75, y, z + 0.9, { ry: 155 })],
+      fixtures: [
+        { profile: 'bar8', pos: [x, y + 4.2, z - 0.3], rot: [15, -24] },
+        { profile: 'zoomwash', pos: [x - 1.1, y + 4.5, z + 0.8], rot: [24, -20] },
+        { profile: 'zoomwash', pos: [x + 1.1, y + 4.5, z + 0.8], rot: [24, 20] },
+      ],
+    };
+  } },
+  djrig: { title: 'DJ booth + strobes', hint: 'DJ booth, twin wedges, rear pixel bar, beam movers & beat strobes', make: st => {
+    const z = 0.2, y = st.deck;
+    return {
+      group: 'DJ rig',
+      objects: [obj('dj', 0, y, z, { name: 'DJ booth' }), obj('wedge', -0.9, y, z + 1.0, { ry: 180 }), obj('wedge', 0.9, y, z + 1.0, { ry: 180 })],
+      fixtures: [
+        { profile: 'bar8', pos: [0, y + 0.05, z - 0.8], rot: [180, 0] },
+        { profile: 'beam', pos: [-1.45, y + 0.05, z - 0.65], rot: [162, 18] },
+        { profile: 'beam', pos: [1.45, y + 0.05, z - 0.65], rot: [162, -18] },
+        { profile: 'strobe', pos: [-1.1, y + 4.4, z + 0.6], rot: [-18, 0] },
+        { profile: 'strobe', pos: [1.1, y + 4.4, z + 0.6], rot: [-18, 0] },
+      ],
+    };
+  } },
+};
+
 /** Points along a truss (or around a ring) for `n` fixtures, hung just under it. */
 export function alongTruss(t: StageObj, n: number, drop = 0.35): [number, number, number][] {
   if (t.type === 'ring') return Array.from({ length: n }, (_, i) => { const a = i / n * Math.PI * 2; return [t.x + Math.cos(a) * t.w / 2, t.y - drop, t.z + Math.sin(a) * t.w / 2]; });
