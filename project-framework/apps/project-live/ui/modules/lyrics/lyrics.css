@@ -74,7 +74,6 @@
 .card.dim .face { opacity: .45; }
 .card .badge { position: absolute; top: 6px; left: 6px; padding: 1px 6px; border-radius: var(--r-xs); font: 600 9.5px var(--mono); letter-spacing: .04em; color: #fff; background: var(--pgm); }
 .card.pre .badge { background: var(--pvw); color: #022b0f; }
-.card.ai .badge { background: var(--accent); color: #fff; }
 
 /* inspector */
 .swatches { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; }

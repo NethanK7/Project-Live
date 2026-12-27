@@ -46,7 +46,7 @@ function displayMap() {
 
 function stageDisplay() {
   const S = app.S;
-  return panel('Stage display', [['next', 'Next slide'], ['clock', 'Clock'], ['section', 'Section name'], ['ai', 'AI status']]
+  return panel('Stage display', [['next', 'Next slide'], ['clock', 'Clock'], ['section', 'Section name']]
     .map(([k, n]) => prop(n, toggle('screens.stage', S.stage[k], n, `data-v="${k}"`))).join('')
     + prop('Timer', select('screens.stageTimer', [['', 'None'], ...S.timers.map(t => [t.id, t.name])], S.stage.timer ?? '')));
 }

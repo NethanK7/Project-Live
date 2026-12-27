@@ -7,18 +7,17 @@ import lyrics from './modules/lyrics/index.js';
 import lights from './modules/lights/index.js';
 import sound from './modules/sound/index.js';
 import pad from './modules/pad/index.js';
-import ai from './modules/ai/index.js';
 import media from './modules/media/index.js';
 import screens from './modules/screens/index.js';
 import remote from './modules/remote/index.js';
 
 app.brand = {
   name: 'Project Live', logo: '/ui/logo-mark.png', wordmark: '/ui/logo.png',
-  about: 'Presentation software that follows the band: it hears the song, follows the words and the music, and runs the slides and the lights.',
+  about: 'Presentation software for live shows: lyrics, media, screens, sound and lights in one place.',
   footer: () => `Library: <code>${app.S.library_path || ''}</code>`,
 };
 
-for (const m of [shell, lyrics, lights, sound, pad, ai, media, screens, remote]) {
+for (const m of [shell, lyrics, lights, sound, pad, media, screens, remote]) {
   app.register(m);
   if (m.css) document.head.insertAdjacentHTML('beforeend', `<link rel="stylesheet" href="${m.css}">`);
 }

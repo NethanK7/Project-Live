@@ -7,7 +7,7 @@ import { ui } from './ui.js';
 const mini = (act, icon, title, v = '') => `<button type="button" class="btn ghost icon xs" data-act="lyrics.${act}" ${v ? `data-v="${esc(v)}"` : ''} title="${esc(title)}" aria-label="${esc(title)}">${ic(icon, 'sm')}</button>`;
 
 export function library() {
-  const { S, L, LV } = app, p = app.playlist(), live = S.live.song;
+  const { S, L } = app, p = app.playlist(), live = S.live.song;
   const items = (p?.items || []).map((it, i) => {
     const rm = `<button type="button" class="btn ghost icon xs hov" data-act="lyrics.plRemove" data-v="${i}" title="Remove from playlist" aria-label="Remove">${ic('x', 'sm')}</button>`;
     if (it.type === 'header') return `<li class="row header" draggable="true" data-idx="${i}"><span class="t">${esc(it.text)}</span>${rm}</li>`;
@@ -18,15 +18,14 @@ export function library() {
         ${ic(m.kind === 'video' ? 'video' : 'photo')}<span class="t">${esc(m.name)}</span>${on ? '<span class="pill pgm">ON</span>' : ''}${rm}</li>`;
     }
     const s = app.song(it.id); if (!s) return '';
-    const next = LV.mode === 'listen' && LV.expect === s.id && live !== s.id;
     return `<li class="row ${ui.song === s.id ? 'sel' : ''} ${live === s.id ? 'live' : ''}" draggable="true" data-idx="${i}" data-act="lyrics.select" data-v="${esc(s.id)}" tabindex="0">
-      ${ic('music')}<span class="t">${esc(s.title)}</span>${live === s.id ? '<span class="pill pgm">LIVE</span>' : next ? '<span class="pill accent">NEXT</span>' : ''}${rm}</li>`;
+      ${ic('music')}<span class="t">${esc(s.title)}</span>${live === s.id ? '<span class="pill pgm">LIVE</span>' : ''}${rm}</li>`;
   }).join('') || '<li class="hint">Drag songs or media here, or press + on a song.</li>';
 
   const q = ui.query.trim().toLowerCase();
   const songs = L.songs.filter(s => !q || [s.title, s.artist, s.text].some(x => x.toLowerCase().includes(q))).sort((a, b) => a.title.localeCompare(b.title));
   const songRows = songs.map(s => `<li class="row ${ui.song === s.id ? 'sel' : ''}" draggable="true" data-drag-song="${esc(s.id)}" data-act="lyrics.select" data-v="${esc(s.id)}" tabindex="0" title="${esc(s.artist)}">
-      ${ic('music')}<span class="t">${esc(s.title)}</span>${s.learned ? `<span class="muted" title="Learned from a recording">${ic('sparkle', 'sm')}</span>` : ''}
+      ${ic('music')}<span class="t">${esc(s.title)}</span>
       <button type="button" class="btn ghost icon xs hov" data-act="lyrics.addToPlaylist" data-v="${esc(s.id)}" title="Add to playlist" aria-label="Add to playlist">${ic('plus', 'sm')}</button></li>`).join('')
     || `<li class="hint">${q ? 'No songs match.' : 'No songs yet. Press + to write one.'}</li>`;
 

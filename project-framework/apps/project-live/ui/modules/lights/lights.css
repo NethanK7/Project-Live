@@ -307,3 +307,4 @@ table.patch select.field { min-width: 180px; }
 .tl-view { display: flex; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--line); }
 .session-head .field { width: auto; flex: none; }
 .session-head .small { white-space: nowrap; }
+

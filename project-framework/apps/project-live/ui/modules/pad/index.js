@@ -1,5 +1,5 @@
 // Drone pad: an ambient pad in the song's key, under prayers and transitions. It follows the key
-// of the live song (moved by the key the AI hears), or the key the operator picks on the pad grid.
+// of the live song, or the key the operator picks on the pad grid.
 // Six sounds, six chord shapes, reverb and attack; a change crossfades in the same key.
 import { app } from '/framework/core.js';
 import { esc, ic, panel, prefs, prop, slider, toggle } from '/framework/kit.js';
@@ -12,17 +12,10 @@ synth.space = prefs.get('pad.space', 0.35); synth.attack = prefs.get('pad.attack
 synth.sound = SOUNDS[prefs.get('pad.sound')] ? prefs.get('pad.sound') : 'warm';
 synth.chord = CHORDS[prefs.get('pad.chord')] ? prefs.get('pad.chord') : 'five';
 
-// The key the pad should be in: the live (or followed, or open) song's key, moved by the AI's shift.
+// The key the pad should be in: the live song's key.
 function target() {
-  const { S, LV } = app, listening = LV.mode === 'listen';
-  const s = app.song(S?.live?.song) || (listening && (app.song(LV.song) || app.song(LV.lyric_song)));
-  const k = s && parseKey(s.key);
-  if (k) {
-    const shift = listening && LV.status === 'following' && LV.song === s.id ? (LV.shift || 0) : 0;
-    return { key: parseKey(k, shift), shift, from: s.title, minor: isMinor(s.key) };
-  }
-  const live = listening && parseKey(LV.live_key);
-  return live ? { key: live, shift: 0, from: 'live audio' } : null;
+  const s = app.song(app.S?.live?.song), k = s && parseKey(s.key);
+  return k ? { key: k, from: s.title, minor: isMinor(s.key) } : null;
 }
 
 function setKey(k) {
@@ -47,7 +40,7 @@ function toggleAuto() {
   } else if (pad.on) power();
   app.render();
 }
-function sync() {                                   // follow the song or the AI's key
+function sync() {                                   // follow the live song's key
   if (!pad.follow && !pad.auto) return;
   const t = target();
   if (!t) return;
@@ -61,11 +54,11 @@ function sync() {                                   // follow the song or the AI
 
 function panelHtml() {
   const t = target();
-  const sub = pad.on ? (pad.follow && t ? `Following ${t.from}${t.shift ? ` (${t.shift > 0 ? '+' : ''}${t.shift} st)` : ''}` : 'Playing')
+  const sub = pad.on ? (pad.follow && t ? `Following ${t.from}` : 'Playing')
     : t ? `Song key ${t.key}` : 'Pick a key or press Play';
   return panel('Drone pad', `<div class="pad-body">
       <div class="pad-hero"><div class="pad-key ${pad.on ? 'on' : ''}">${esc(pad.key)}</div><div class="pad-sub">${esc(sub)}</div>
-        <div class="row-acts"><button type="button" class="btn ${pad.auto ? 'accent' : ''}" data-act="pad.auto" title="Find the key from the music and start the pad by itself">${ic('sparkle', 'sm')}Auto</button>
+        <div class="row-acts"><button type="button" class="btn ${pad.auto ? 'accent' : ''}" data-act="pad.auto" title="Start the pad by itself in the live song’s key">${ic('sparkle', 'sm')}Auto</button>
           <button type="button" class="btn ${pad.on ? 'on' : 'primary'}" data-act="pad.toggle">${ic(pad.on ? 'stop' : 'play', 'sm')}${pad.on ? 'Stop' : 'Play'}</button></div></div>
       <div class="pad-grid" role="group" aria-label="Pad key">${KEYS.map(k => `<button type="button" class="${pad.key === k ? 'sel' : ''} ${t?.key === k ? 'song' : ''} ${pad.on && pad.key === k ? 'live' : ''}"
           data-act="pad.key" data-v="${esc(k)}" aria-pressed="${pad.key === k}"><b>${esc(k)}</b><small>${t?.key === k ? 'Song' : ''}</small></button>`).join('')}</div>
@@ -116,7 +109,9 @@ export default {
     ...KEYS.map(k => ({ group: 'Drone pad', label: `Pad key: ${k}`, hint: pad.key === k ? 'Active' : '', run: () => { if (!pad.on) power(); setKey(k); } })),
   ],
   init() {
-    app.subscribe('live', () => { if (app.on('pad') && (pad.follow || pad.auto)) sync(); });
-    app.subscribe('state', () => { if (!app.on('pad') && pad.on) { pad.on = pad.auto = false; synth.release(0.6); } });   // turned off in Settings
+    app.subscribe('state', () => {
+      if (!app.on('pad')) { if (pad.on) { pad.on = pad.auto = false; synth.release(0.6); } }   // turned off in Settings
+      else if (pad.follow || pad.auto) sync();
+    });
   },
 };

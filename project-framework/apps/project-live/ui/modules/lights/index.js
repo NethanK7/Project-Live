@@ -1,8 +1,8 @@
-// Lights: a lighting console that plays with the band, on two tabs:
-//   Show    the stage, the song's timeline with its stems, and whatever is selected      show.js
-//           (stage.js the beam view · timeline.js the lanes · live.js the programmer)
-//   Setup   patch, outputs, cues, sequencer, song follow                               setup.js
-// The engine side is conductor/modules/lights/; DMX and audio analysis come from Project Framework's kits.
+// Lights: a lighting console that plays with the band.
+// The page is the Svelte app in web/src/lights/ (built to ui/build/lights.js: Show with the 3D stage,
+// the guided Setup, and Console). Console still shows the plain-JS desk screens from this folder
+// (setup.js: patch, outputs, cues, sequencer, song follow); the older Show screens (show.js, stage.js,
+// timeline.js) are the fallback when the build is missing. The engine side is conductor/modules/lights/.
 import { app } from '/framework/core.js';
 import { esc, panel } from '/framework/kit.js';
 import * as beat from './beat.js';
@@ -19,8 +19,15 @@ import * as timeline from './timeline.js';
 
 const TABS = { show: ['Show', show], setup: ['Setup', setup] };
 
+// the Svelte page: once loaded it becomes this module's mount() (see packages/ui/core.js)
+let v2 = null, v2failed = false;
+const legacy = { render: () => { ui.tab = 'setup'; return setup.render(); }, live: () => setup.live() };
+import('/ui/build/lights.js').then(m => { v2 = m; lights.mount = el => m.mount(el, legacy); app.render(); },
+  e => { v2failed = true; console.warn('Lights: no Svelte build, using the classic page', e); app.render(); });
+
 function render() {
   if (!G()) return '<div class="empty"><h2>Lighting is not available</h2></div>';
+  if (!v2failed) return '';                    // the Svelte page is still loading
   const tab = TABS[ui.tab] ? ui.tab : 'show';
   return `<div class="lt">
     <nav class="tabs lt-tabs" role="tablist">${Object.entries(TABS).map(([id, [title]]) =>
@@ -30,6 +37,7 @@ function render() {
 }
 
 function liveUpdate() {
+  if (!v2failed) return;                       // the Svelte page draws its own live values
   if (ui.tab === 'setup') return setup.live();
   show.live();
   timeline.live();
@@ -58,7 +66,7 @@ function quickTab() {
   };
 }
 
-export default {
+const lights = {
   id: 'lights', title: 'Lights', icon: 'bulb', order: 2, page: true,
   css: '/ui/modules/lights/lights.css',
   about: 'A lighting console: fixtures, cues, effects, a beat sequencer, and Art-Net / sACN / USB DMX output.',
@@ -74,7 +82,7 @@ export default {
   keys: {
     't': ['Tap tempo', () => send('light_tap')],
     'g': ['Lights: GO on the song’s cue list', () => send('light_go', { list: G().cuelists[0].id })],
-    'Tab': ['Lights: switch Arrangement / Session', () => { if (ui.tab !== 'setup') show.toggleView(); }],
+    'Tab': ['Lights: switch Arrangement / Session', () => { if (v2) v2.toggleView(); else if (ui.tab !== 'setup') show.toggleView(); }],
   },
   palette: () => {
     const g = G();
@@ -85,8 +93,9 @@ export default {
       { label: 'Lights: flash', run: () => send('light_set', { key: 'flash', value: true }) },
       { label: 'Lights: tap tempo', hint: 'T', run: () => send('light_tap') },
       { label: 'Lights: clear the programmer', run: () => send('light_clear') },
-      { group: 'Lights', label: 'Lights › Show', run: () => { app.setPage('lights'); changeTab('show'); } },
-      ...Object.entries(setup.SECTIONS).map(([id, [title]]) => ({ group: 'Lights', label: `Lights › Setup › ${title}`, run: () => { app.setPage('lights'); changeTab('setup'); setup.actions.setupGo({ dataset: { v: id } }); } })),
+      { group: 'Lights', label: 'Lights › Show', run: () => { app.setPage('lights'); v2 ? v2.setTab('show') : changeTab('show'); } },
+      ...(v2 ? [{ group: 'Lights', label: 'Lights › Setup', run: () => { app.setPage('lights'); v2.setTab('setup'); } }] : []),
+      ...Object.entries(setup.SECTIONS).map(([id, [title]]) => ({ group: 'Lights', label: `Lights › ${v2 ? 'Console' : 'Setup'} › ${title}`, run: () => { app.setPage('lights'); if (v2) v2.setTab('console'); else changeTab('setup'); setup.actions.setupGo({ dataset: { v: id } }); } })),
       ...g.cuelists.flatMap(l => l.cues.map(c => ({ group: 'Cues', label: c.name, sub: l.name, run: () => send('light_go', { list: l.id, cue: c.id }) }))),
     ];
   },
@@ -96,8 +105,10 @@ export default {
     stage.initArrange();
     patch.initTypeEditor();
     app.subscribe('lights', () => { if (app.page === 'lyrics') live.live(); });       // the rig in the Lyrics inspector
-    const monitor = () => send('light_monitor', { universe: app.page === 'lights' && ui.tab === 'setup' && setup.section() === 'outputs' ? ui.universe : null });
+    const onDesk = () => (v2 ? v2.tab() === 'console' : ui.tab === 'setup') && setup.section() === 'outputs';
+    const monitor = () => send('light_monitor', { universe: app.page === 'lights' && onDesk() ? ui.universe : null });
     app.subscribe('page', monitor);
     app.subscribe('conn', ok => { if (ok) monitor(); });     // also when the window opens straight onto Outputs
   },
 };
+export default lights;

@@ -13,7 +13,7 @@ const send = c => app.send(c);
 // ---- the centre column --------------------------------------------------------------------------
 function monitors() {
   const S = app.S, P = S.preview, po = S.preview_output, o = S.output;
-  const pre = P ? `${P.by === 'ai' ? 'AI suggests · ' : ''}${po.title} · ${po.section} · ${P.slide + 1}` : 'Nothing staged';
+  const pre = P ? `${po.title} · ${po.section} · ${P.slide + 1}` : 'Nothing staged';
   const pgm = S.black ? 'Faded to black' : o.title ? `${o.title} · ${o.section} · ${o.index + 1}/${o.count}${S.slide_hidden ? ' · text cleared' : ''}` : o.media ? 'Media' : 'Empty';
   return `<div class="monitors">
     <figure class="mon pvw"><figcaption><span class="pill pvw">Preview</span><span class="t">${esc(pre)}</span></figcaption>
@@ -50,10 +50,9 @@ function layers() {
 }
 
 function songbar() {
-  const { S, LV } = app, listening = LV.mode === 'listen';
-  const s = app.song(S.live.song) || (listening && (app.song(LV.song) || app.song(LV.lyric_song))) || app.song(ui.song);
+  const S = app.S, s = app.song(S.live.song) || app.song(ui.song);
   if (!s || !s.n_slides) return '<div class="songbar"><span class="muted">No song active</span></div>';
-  const now = S.live.song === s.id ? S.live.slide : (listening && LV.lyric_song === s.id ? LV.lyric_slide : null);
+  const now = S.live.song === s.id ? S.live.slide : null;
   const pre = S.preview?.song === s.id ? S.preview.slide : null;
   let cur = '';
   const segs = s.sections.map((sec, si) => sec.slides.map((sl, j) => {
@@ -61,9 +60,7 @@ function songbar() {
     const c = ['seg-s', si > 0 && j === 0 && 'gap', now != null && sl.i < now && 'past', sl.i === now ? 'now' : sl.i === pre && 'pre'].filter(Boolean).join(' ');
     return `<button type="button" class="${c}" style="--c:${groupColor(sec.name)}" data-act="lyrics.barGo" data-song="${esc(s.id)}" data-v="${sl.i}" title="Slide ${sl.i + 1} · ${esc(sec.name)}" aria-label="Slide ${sl.i + 1}"></button>`;
   }).join('')).join('');
-  const following = listening && LV.status === 'following' && LV.song === s.id && LV.dur;
-  const pos = (now != null ? `${now + 1} / ${s.n_slides}` : `${s.n_slides} slides`) + (following ? ` · ${mmss(LV.pos)} / ${mmss(LV.dur)}` : '')
-    + (listening && LV.live_key ? ` · ${LV.live_key}` : '') + (listening && LV.tempo ? ` · ${LV.tempo} BPM` : '');
+  const pos = now != null ? `${now + 1} / ${s.n_slides}` : `${s.n_slides} slides`;
   return `<div class="songbar"><b>${esc(s.title)}</b>${cur ? `<span class="sec" style="--c:${groupColor(cur)}">${esc(cur)}</span>` : ''}
     <div class="track">${segs}</div><span class="pos">${esc(pos)}</span></div>`;
 }
@@ -72,30 +69,25 @@ function slides() {
   const S = app.S, s = app.song(ui.song);
   if (!s) return `<div class="empty">${ic('music')}<h2>No song selected</h2><p>Pick a song on the left, write a new one, or import lyric files.</p>
     <div class="row-acts"><button type="button" class="btn primary" data-act="lyrics.newSong">${ic('plus', 'sm')}New song</button><button type="button" class="btn" data-act="lyrics.import">${ic('import', 'sm')}Import</button></div></div>`;
-  const cues = {};
-  s.cues.forEach(c => (cues[c.slide] = cues[c.slide] || []).push(mmss(c.t)));
   const P = S.preview, bg = S.theme.bg.startsWith('media:') ? 'none' : S.theme.bg;
   const inPl = (app.playlist()?.items || []).some(i => i.type === 'song' && i.id === s.id);
   return `<div class="doc-head">
       <div><h1>${esc(s.title)}</h1><div class="sub">${esc(s.artist)}</div></div>
-      <div class="meta">${s.key ? `<span class="pill nocase">Key ${esc(s.key)}</span>` : ''}${s.bpm ? `<span class="pill">${esc(s.bpm)} BPM</span>` : ''}${s.ccli ? `<span class="pill">CCLI ${esc(s.ccli)}</span>` : ''}
-        ${s.learned ? `<span class="pill ok" title="Recognised from its music">${ic('sparkle', 'sm')}Learned · ${s.cues.length} cues</span>` : '<span class="pill" title="Found by its lyrics">Lyrics only</span>'}</div>
+      <div class="meta">${s.key ? `<span class="pill nocase">Key ${esc(s.key)}</span>` : ''}${s.bpm ? `<span class="pill">${esc(s.bpm)} BPM</span>` : ''}${s.ccli ? `<span class="pill">CCLI ${esc(s.ccli)}</span>` : ''}</div>
       <span class="grow"></span>
       ${inPl ? '' : `<button type="button" class="btn sm" data-act="lyrics.addToPlaylist" data-v="${esc(s.id)}">${ic('plus', 'sm')}Playlist</button>`}
-      ${app.slot('lyrics.songActions', s).join('')}
       <button type="button" class="btn sm" data-act="lyrics.edit">${ic('edit', 'sm')}Edit</button>
       <button type="button" class="btn sm ghost icon" data-act="lyrics.delete" title="Delete song" aria-label="Delete song">${ic('trash', 'sm')}</button>
     </div>
-    ${app.slot('lyrics.songNote', s).join('')}
     ${s.sections.map(sec => `<section class="group" style="--c:${groupColor(sec.name)}"><h4>${esc(sec.name)}</h4>
       <div class="cards">${sec.slides.map(sl => {
         const live = S.live.song === s.id && S.live.slide === sl.i;
         const pre = !live && P && P.song === s.id && P.slide === sl.i;
-        return `<div class="card ${live ? 'live' : ''} ${live && S.slide_hidden ? 'dim' : ''} ${pre ? 'pre' : ''} ${pre && P.by === 'ai' ? 'ai' : ''}" data-act="lyrics.slide" data-dbl="lyrics.slideLive" data-v="${sl.i}"
+        return `<div class="card ${live ? 'live' : ''} ${live && S.slide_hidden ? 'dim' : ''} ${pre ? 'pre' : ''}" data-act="lyrics.slide" data-dbl="lyrics.slideLive" data-v="${sl.i}"
             tabindex="0" role="button" aria-label="Slide ${sl.i + 1}${live ? ', on Program' : pre ? ', in Preview' : ''}">
-          ${live ? '<span class="badge">LIVE</span>' : pre ? `<span class="badge">${P.by === 'ai' ? 'AI' : 'NEXT'}</span>` : ''}
+          ${live ? '<span class="badge">LIVE</span>' : pre ? '<span class="badge">NEXT</span>' : ''}
           <div class="face bg-${esc(bg)}">${esc(sl.text)}</div>
-          <div class="foot"><b>${sl.i + 1}</b><span>${esc(sec.name)}</span>${cues[sl.i] ? `<i>${cues[sl.i].join(' ')}</i>` : ''}</div>
+          <div class="foot"><b>${sl.i + 1}</b><span>${esc(sec.name)}</span></div>
         </div>`;
       }).join('')}</div></section>`).join('') || '<div class="empty"><h2>No slides yet</h2><p>Press Edit to add lyrics.</p></div>'}`;
 }
@@ -114,7 +106,6 @@ const msgCmd = (el, extra) => ({ type: 'message', ...(el.dataset.stage ? { stage
 
 export default {
   id: 'lyrics', title: 'Lyrics', icon: 'lyrics', order: 1, page: true,
-  liveRender: ['live'],                // the song bar and NEXT badges follow the AI
   css: '/ui/modules/lyrics/lyrics.css',
   about: 'Songs, playlists, Preview / Program, themes, messages and timers.',
 
@@ -153,7 +144,7 @@ export default {
     edit: () => { const s = app.song(ui.song); if (s) openEditor(s); },
     delete: async () => {
       const s = app.song(ui.song);
-      if (s && await ask({ title: `Delete “${s.title}”?`, message: 'The song, its recording and its cues are removed.', ok: 'Delete', danger: true, input: false })) send({ type: 'song_delete', id: s.id });
+      if (s && await ask({ title: `Delete “${s.title}”?`, message: 'The song is removed from the library and every playlist.', ok: 'Delete', danger: true, input: false })) send({ type: 'song_delete', id: s.id });
     },
     slide: el => slideClick(Number(el.dataset.v)),
     slideLive: el => slideClick(Number(el.dataset.v), true),
