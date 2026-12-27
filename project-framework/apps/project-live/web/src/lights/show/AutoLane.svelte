@@ -8,7 +8,9 @@
 
   let { lane, song, a, W, zoom, head }: { lane: Lane & { auto?: Record<string, Pt[]> }; song: string; a: Analysis; W: number; zoom: number; head: number } = $props();
   type Pt = [number, number, number | 'hold'];
-  const H = 72, PAD = 6;
+  const H = 84, PAD = 6;
+  const SHAPES: [string, string, string][] = [['up', '↗', 'Ramp up over the section'], ['down', '↘', 'Ramp down over the section'], ['sine', '∿', 'Sine, one per bar'],
+    ['square', '⊓', 'Square, one per bar'], ['saw', '⩘', 'Saw, one per bar']];
   const DEFAULT: Record<string, number> = { dim: 1, hue: 0, sat: 1, pan: 0.5, tilt: 0.5, zoom: 0.5, speed: 0.5 };
   const LABEL = $derived((G() as any).auto_params as Record<string, string>);
   const param = $derived(ui.autoParam[lane.id] || 'dim');
@@ -103,9 +105,9 @@
   <div class="pf-side">
     <Select label="Automate" value={param} options={Object.entries(LABEL || {}).map(([k, l]) => [k, (lane.auto?.[k]?.length ? '● ' : '') + l] as [string, string])}
       onchange={v => (ui.autoParam = { ...ui.autoParam, [lane.id]: v })} />
-    <div class="tools">
-      <Segmented size="xs" label="Tool" value={tool} options={[['edit', 'Edit'], ['draw', '✎ Draw']]} onchange={v => (tool = v)} />
-      <Select label="Fill the section with a shape" value="" options={[['', 'Shape…'], ['up', 'Ramp up'], ['down', 'Ramp down'], ['sine', 'Sine / bar'], ['square', 'Square / bar'], ['saw', 'Saw / bar']]} onchange={v => v && fill(v)} />
+    <Segmented size="xs" label="Tool" value={tool} options={[['edit', 'Edit'], ['draw', '✎ Draw']]} onchange={v => (tool = v)} />
+    <div class="shapes" role="group" aria-label="Fill the section under the playhead with a shape">
+      {#each SHAPES as [k, g, title] (k)}<button type="button" {title} aria-label={title} onclick={() => fill(k)}>{g}</button>{/each}
     </div>
     <div class="tools">{#if pts.length}<button type="button" class="clear" onclick={() => save([])}>Clear {LABEL?.[param]}</button>{:else}<span class="hint">Click to add a point</span>{/if}</div>
   </div>
@@ -122,6 +124,9 @@
   .auto { display: flex; border-bottom: 1px solid var(--line); background: #0d0d10; }
   .pf-side { position: sticky; left: 0; z-index: 3; width: 150px; flex: none; display: grid; gap: 4px; padding: 6px 8px; background: var(--surface); border-right: 1px solid var(--line); align-content: start; }
   .tools { display: flex; gap: 4px; align-items: center; }
+  .shapes { display: flex; gap: 2px; }
+  .shapes button { flex: 1; height: 22px; border: 0; border-radius: 5px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--text-2); font-size: 13px; cursor: pointer; }
+  .shapes button:hover { color: #ff453a; box-shadow: inset 0 0 0 1px rgba(255, 69, 58, .5); }
   .hint { color: var(--text-3); font-size: 10.5px; }
   .clear { border: 0; background: none; color: var(--text-3); font-size: 10.5px; cursor: pointer; padding: 0; }
   .clear:hover { color: var(--pgm); }

@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -17,7 +18,7 @@ import { build } from './gear';
 import type { Stage, StageObj } from './presets';
 import { wall as wallSurface } from './textures';
 
-export type Fix = { id: number; name: string; x: number; y: number; kind: string; model: string; pos: number[] | null; rot: number[] | null };
+export type Fix = { id: number; name: string; x: number; y: number; kind: string; model: string; pos: number[] | null; rot: number[] | null; label?: string };
 export type Live = { r: number; g: number; b: number; o: number; pan: number; tilt: number };
 export type Quality = 'high' | 'medium' | 'low';
 export type Picked = { kind: 'fixture' | 'object'; id: string | number } | null;
@@ -116,7 +117,10 @@ export class Rig3D {
   glow = glowTexture(); beamMats: THREE.ShaderMaterial[] = []; reflector: Reflector | null = null;
   raycaster = new THREE.Raycaster(); quality: Quality = 'high'; picked: Picked = null; box: THREE.BoxHelper | null = null;
   camTo: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null; ledClock = 0;
-  onMove: (m: Moved) => void = () => {};
+  onMove: (m: Moved[]) => void = () => {};
+  selection: NonNullable<Picked>[] = []; boxes: THREE.BoxHelper[] = []; pivot = new THREE.Object3D();
+  starts: { o: THREE.Object3D; m: THREE.Matrix4 }[] = []; pivotStart = new THREE.Matrix4();
+  labels: CSS2DRenderer | null = null; showLabels = false; locked = new Set<string>(); gizmoMode: false | 'translate' | 'rotate' | 'scale' = false;
   house = new THREE.Group(); houseLevel = 0; grid: THREE.GridHelper | null = null; media = new Map<string, HTMLVideoElement | HTMLImageElement>();
   dragging = false;
   fly = false; keys = new Set<string>(); yaw = 0; pitch = 0;     // the free camera: WASD to move, drag to look
@@ -145,7 +149,8 @@ export class Rig3D {
     this.scene.add(this.env, this.rigGroup);
     this.gizmo = new TransformControls(this.camera, canvas);
     this.gizmo.setTranslationSnap(0.05); this.gizmo.setRotationSnap(5 * DEG); this.gizmo.setSize(0.8);
-    this.scene.add(this.gizmo.getHelper());
+    this.scene.add(this.gizmo.getHelper(), this.pivot);
+    this.gizmo.addEventListener('objectChange', () => this.followPivot());
     this.gizmo.addEventListener('dragging-changed', e => { this.controls.enabled = !e.value; this.dragging = !!e.value; if (!e.value) this.commit(); });
     environment(this.renderer, this.scene);       // the scanned theatre: ambient light and reflections
     this.composer = new EffectComposer(this.renderer);
@@ -243,6 +248,7 @@ export class Rig3D {
     this.reflector?.dispose(); this.reflector = null;
     this.leds.forEach(l => l.tex.dispose()); this.leds = []; this.things.clear();
     this.hitboxes = this.hitboxes.filter(h => h.userData.kind === 'fixture');
+    this.locked.clear();
     const E = this.env, W = st.width, D = st.depth, H = st.deck, high = this.quality === 'high', shadows = this.quality !== 'low';
     this.scene.fog = new THREE.FogExp2(0x020203, 0.012 + st.haze * 0.02);
     this.applyHouseEnv();
@@ -277,10 +283,12 @@ export class Rig3D {
       back.position.set(0, 9, -D / 2 - 0.6); back.receiveShadow = shadows; E.add(back);
     }
     for (const o of st.objects) this.addThing(o);
-    this.select(this.picked);
+    this.selectMany(this.selection);              // a rebuild keeps the selection and its gizmo
   }
 
-  addThing(o: StageObj) {
+  addThing(o: StageObj & { hidden?: boolean; locked?: boolean }) {
+    if (o.hidden) return;                              // hidden: not drawn, not pickable (the Scene list still shows it)
+    if (o.locked) this.locked.add(o.id);
     const shadows = this.quality !== 'low';
     const g = new THREE.Group(); g.position.set(o.x, o.y, o.z); g.rotation.y = o.ry * DEG; g.userData = { kind: 'object', id: o.id };
     if (o.type === 'led' || o.type === 'screen') this.ledPanel(o, g, true);
@@ -427,12 +435,14 @@ export class Rig3D {
       }
       const hit = new THREE.Mesh(new THREE.BoxGeometry(model === 'bar' ? 1.05 : 0.6, 0.8, 0.6), new THREE.MeshBasicMaterial({ visible: false }));
       hit.position.y = -0.1; hit.userData = { kind: 'fixture', id: f.id }; root.add(hit); this.hitboxes.push(hit);
+      const tag = document.createElement('div'); tag.className = 'lamp-label'; tag.textContent = f.label || f.name;
+      const label = new CSS2DObject(tag); label.position.set(0, 0.55, 0); label.visible = this.showLabels; root.add(label);
       this.rigGroup.add(root);
       this.lamps.push({ f, root, head, body, beams, spot, point, lenses, panel, fan, glow, sparks, plume: model === 'co2', power: M.beam,
         warm: ['fresnel', 'blinder', 'matrix', 'sunstrip', 'profile'].includes(model),
         cur: old.get(f.id) || { r: 0, g: 0, b: 0, o: 0, pan: 0.5, tilt: 0.5 } });
     });
-    this.select(this.picked);
+    this.selectMany(this.selection);              // a rebuild keeps the selection and its gizmo
   }
 
   // ---- picking, selection and the gizmo (the Stage designer) -------------------------------------------
@@ -440,22 +450,68 @@ export class Rig3D {
     if (!p) return null;
     return p.kind === 'fixture' ? this.lamps.find(l => l.f.id === p.id)?.root ?? null : this.things.get(String(p.id)) ?? null;
   }
-  select(p: Picked, gizmo: false | 'translate' | 'rotate' | 'scale' = false) {
-    this.picked = p;
-    if (this.box) { this.scene.remove(this.box); this.box.dispose(); this.box = null; }
-    const r = this.root(p);
-    if (r) { this.box = new THREE.BoxHelper(r, 0x0a84ff); this.scene.add(this.box); }
-    if (gizmo === 'scale' && p?.kind === 'fixture') gizmo = 'translate';       // fixtures have their real size
-    if (r && gizmo) { this.gizmo.attach(r); this.gizmo.setMode(gizmo); this.gizmo.showY = !(gizmo === 'rotate' && p?.kind === 'object'); this.gizmo.showX = this.gizmo.showZ = gizmo !== 'rotate' || p?.kind === 'fixture'; }
-    else this.gizmo.detach();
+  select(p: Picked, gizmo: false | 'translate' | 'rotate' | 'scale' = this.gizmoMode) { this.selectMany(p ? [p] : [], gizmo); }
+  /** Outline everything selected; one gizmo moves (or turns) them all together around their centre. */
+  selectMany(list: Picked[], gizmo: false | 'translate' | 'rotate' | 'scale' = this.gizmoMode) {
+    this.gizmoMode = gizmo;
+    this.selection = list.filter((p): p is NonNullable<Picked> => !!p && !!this.root(p));
+    this.picked = this.selection[0] ?? null;
+    for (const b of this.boxes) { this.scene.remove(b); b.dispose(); }
+    this.boxes = this.selection.map(p => {
+      const r = this.root(p)!, outline = p.kind === 'fixture' ? r.children.find(c => c.userData?.kind === 'fixture') ?? r : r;   // a fixture by its body, not its beam
+      const b = new THREE.BoxHelper(outline, this.locked.has(String(p.id)) ? 0x8a8a8a : 0x0a84ff); this.scene.add(b); return b;
+    });
+    this.gizmo.detach();
+    if (!gizmo || !this.selection.length || this.selection.some(p => this.locked.has(String(p.id)))) return;
+    if (this.selection.length === 1) {
+      const p = this.selection[0], r = this.root(p)!;
+      if (gizmo === 'scale' && p.kind === 'fixture') gizmo = 'translate';       // fixtures have their real size
+      this.gizmo.attach(r); this.gizmo.setMode(gizmo);
+      this.gizmo.showY = !(gizmo === 'rotate' && p.kind === 'object'); this.gizmo.showX = this.gizmo.showZ = gizmo !== 'rotate' || p.kind === 'fixture';
+      return;
+    }
+    // several: a pivot at their centre carries them
+    const c = new THREE.Vector3();
+    for (const p of this.selection) c.add(this.root(p)!.getWorldPosition(new THREE.Vector3()));
+    this.pivot.position.copy(c.divideScalar(this.selection.length)); this.pivot.rotation.set(0, 0, 0); this.pivot.scale.set(1, 1, 1); this.pivot.updateMatrixWorld();
+    this.pivotStart.copy(this.pivot.matrixWorld).invert();
+    this.starts = this.selection.map(p => { const o = this.root(p)!; o.updateMatrixWorld(); return { o, m: o.matrixWorld.clone() }; });
+    this.gizmo.attach(this.pivot); this.gizmo.setMode(gizmo === 'scale' ? 'translate' : gizmo);
+    this.gizmo.showX = this.gizmo.showZ = gizmo !== 'rotate'; this.gizmo.showY = true;
+  }
+  private followPivot() {
+    if (this.gizmo.object !== this.pivot) return;
+    this.pivot.updateMatrixWorld();
+    const d = this.pivot.matrixWorld.clone().multiply(this.pivotStart);
+    for (const { o, m } of this.starts) d.clone().multiply(m).decompose(o.position, o.quaternion, new THREE.Vector3());
   }
   commit() {
-    const p = this.picked, r = this.root(p);
-    if (!p || !r) return;
-    const e = new THREE.Euler().setFromQuaternion(r.quaternion, 'YXZ');
-    this.onMove({ kind: p.kind, id: p.id, pos: [r.position.x, r.position.y, r.position.z].map(v => Math.round(v * 1000) / 1000) as [number, number, number],
-      rot: [Math.round(e.x / DEG * 10) / 10, Math.round(e.y / DEG * 10) / 10], scale: [r.scale.x, r.scale.y, r.scale.z] });
-    r.scale.set(1, 1, 1);                              // sizes are kept in w / h / d: the stage is rebuilt at the new size
+    const out: Moved[] = [];
+    for (const p of this.selection) {
+      const r = this.root(p); if (!r) continue;
+      const e = new THREE.Euler().setFromQuaternion(r.quaternion, 'YXZ');
+      out.push({ kind: p.kind, id: p.id, pos: [r.position.x, r.position.y, r.position.z].map(v => Math.round(v * 1000) / 1000) as [number, number, number],
+        rot: [Math.round(e.x / DEG * 10) / 10, Math.round(e.y / DEG * 10) / 10], scale: [r.scale.x, r.scale.y, r.scale.z] });
+      r.scale.set(1, 1, 1);                            // sizes are kept in w / h / d: the stage is rebuilt at the new size
+    }
+    if (out.length) this.onMove(out);
+  }
+  /** Everything whose centre is on screen inside a rectangle (canvas pixels): for box selection. */
+  inRect(x0: number, y0: number, x1: number, y1: number): NonNullable<Picked>[] {
+    const [ax, bx, ay, by] = [Math.min(x0, x1), Math.max(x0, x1), Math.min(y0, y1), Math.max(y0, y1)], out: NonNullable<Picked>[] = [];
+    const all: NonNullable<Picked>[] = [...this.lamps.map(l => ({ kind: 'fixture' as const, id: l.f.id })), ...[...this.things.keys()].filter(k => k !== '_wall').map(id => ({ kind: 'object' as const, id }))];
+    for (const p of all) { const s = this.screen(p); if (s && s.x >= ax && s.x <= bx && s.y >= ay && s.y <= by) out.push(p); }
+    return out;
+  }
+  setLabels(on: boolean) {
+    this.showLabels = on;
+    if (on && !this.labels) {
+      this.labels = new CSS2DRenderer(); this.labels.domElement.className = 'lamp-labels';
+      this.canvas.parentElement?.appendChild(this.labels.domElement);
+      const r = this.canvas.getBoundingClientRect(); this.labels.setSize(r.width, r.height);
+    }
+    this.rigGroup.traverse(o => { if (o instanceof CSS2DObject) o.visible = on; });
+    if (this.labels) this.labels.domElement.style.display = on ? '' : 'none';
   }
   pick(clientX: number, clientY: number): Picked {
     const r = this.canvas.getBoundingClientRect();
@@ -517,9 +573,10 @@ export class Rig3D {
       this.camera.position.lerp(this.camTo.pos, a); this.controls.target.lerp(this.camTo.target, a);
       if (this.camera.position.distanceTo(this.camTo.pos) < 0.02) this.camTo = null;
     }
-    this.box?.update();
+    for (const b of this.boxes) b.update();
     if (this.fly) this.flyStep(dt); else this.controls.update();
     this.composer.render(dt);
+    if (this.showLabels && this.labels) this.labels.render(this.scene, this.camera);
   }
 
   // LED walls: drawn at their pixel resolution, then scaled up with visible pixels (the LED look)
@@ -596,10 +653,11 @@ export class Rig3D {
     const a = w / h, F = 42 * DEG, wide = 1.6;       // keep the stage in the picture in a narrow panel
     this.camera.fov = a < wide ? 2 * Math.atan(Math.tan(F / 2) * wide / a) / DEG : 42;
     this.camera.aspect = a; this.camera.updateProjectionMatrix();
+    this.labels?.setSize(w, h);
   }
 
   dispose() {
-    this.gizmo.detach(); this.gizmo.dispose();
+    this.gizmo.detach(); this.gizmo.dispose(); this.labels?.domElement.remove();
     this.setRig([]);
     this.leds.forEach(l => l.tex.dispose());
     this.media.forEach(m => { if (m instanceof HTMLVideoElement) { m.pause(); m.removeAttribute('src'); m.load(); } });

@@ -87,6 +87,11 @@ Built in Svelte (`web/src/lights/`), on four tabs:
   truss), over the song's **Arrangement** (lanes of clips under the waveform, sections and stems; drag
   and stretch clips, double-click to add, Space plays, Delete removes) or **Session** (looks × groups,
   launched on the next bar). The inspector on the right follows the selection.
+- **Automation** (Show › Arrangement, the ⌁ button on a lane): curves over the song, as in Ableton
+  Live, one lane per fixture group: Intensity, Colour (hue), Saturation, Pan, Tilt, Zoom, Effect speed.
+  Click to add a breakpoint (snaps to beats), drag it, double-click to delete, Alt-drag a segment to
+  bend it, right-click to hold a step; ✎ Draw paints on the beat grid; ↗ ↘ ∿ ⊓ ⩘ fill the section
+  under the playhead. Saved per lane (`light_tl_auto`), played on top of the lane's clips.
 - **Stage**: a 3D planner. Start from a stage type (End stage, Club / DJ, Proscenium, Thrust, In the
   round, T-stage with a catwalk and B-stage, Festival, Arena, Worship, TV studio, Conference) or build
   from the **Library**: drag (or click) trusses, ring trusses, truss towers, risers, steps, columns,

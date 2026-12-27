@@ -3,12 +3,14 @@
      Q select · W move · E rotate · R scale · F focus · Delete · ⌘D duplicate · ⌘Z / ⇧⌘Z undo, redo -->
 <script lang="ts">
   import { Button, ColorDot, Fader, Icon, Panel, Prop, Segmented, Select, Tabs } from '@project-framework/ui';
-  import { footprint, G, kindOf, live, profiles, send, ui } from '../store.svelte';
+  import { footprint, G, kindOf, live, profiles, send, SWATCHES, ui } from '../store.svelte';
   import { hang, NAMES, obj, PRESETS, SIZES, type ObjType, type Stage, type StageObj } from '../stage3d/presets';
-  import { defaultPos, toPlot, type Moved } from '../stage3d/rig3d';
+  import { defaultPos, toPlot, type Moved, type Picked } from '../stage3d/rig3d';
   import Stage3D from '../show/Stage3D.svelte';
   import Num from './Num.svelte';
-  import { alongTruss, COMBOS, POSITIONS, snapToTruss, type Rig } from '../stage3d/positions';
+  import { aim, alongTruss, COMBOS, POSITIONS, snapToTruss, type Rig } from '../stage3d/positions';
+  import ContextMenu from './ContextMenu.svelte';
+  import { ask } from '/framework/core.js';
   import RoomLights from '../show/RoomLights.svelte';
 
   const stage = $derived(G().stage as unknown as Stage);
@@ -20,30 +22,53 @@
   let side = $state<'library' | 'scene'>('library');
 
   // ---- undo: every change remembers how to put things back ----
-  type Step = { stage?: Stage; fixtures?: { id: number; pos: number[] | null; rot: number[] | null; x: number; y: number }[] };
+  // A step can restore the stage, fixture places, take away fixtures that were added, or bring back
+  // fixtures that were removed (patched again with their address, name, place and group).
+  type Place = { id: number; pos: number[] | null; rot: number[] | null; x: number; y: number };
+  type Gone = { profile: string; universe: number; address: number; name: string; pos: number[] | null; rot: number[] | null; group: string | null };
+  type Step = { stage?: Stage; fixtures?: Place[]; remove?: number[]; restore?: Gone[] };
   let undo = $state<Step[]>([]), redo = $state<Step[]>([]);
   const snapFix = (ids: number[]) => G().fixtures.filter(f => ids.includes(f.id)).map(f => ({ id: f.id, pos: (f as any).pos ?? null, rot: (f as any).rot ?? null, x: f.x, y: f.y }));
-  function apply(s: Step) {
-    if (s.stage) send('light_stage', { stage: s.stage });
-    for (const f of s.fixtures || []) send('light_fixture', { id: f.id, fields: { pos: f.pos, rot: f.rot, x: f.x, y: f.y } });
+  const gone = (ids: number[]): Gone[] => G().fixtures.filter(f => ids.includes(f.id)).map(f => ({ profile: f.profile, universe: f.universe, address: f.address, name: f.name,
+    pos: (f as any).pos ?? null, rot: (f as any).rot ?? null, group: G().groups.find(g => g.fixtures.includes(f.id))?.name ?? null }));
+  const nextIds = (n: number) => { const m = Math.max(0, ...G().fixtures.map(f => f.id)); return Array.from({ length: n }, (_, i) => m + 1 + i); };
+  function apply(s: Step): Step {                       // does the step, returns the step that undoes it
+    const inv: Step = {};
+    if (s.stage) { inv.stage = $state.snapshot(stage); send('light_stage', { stage: s.stage }); }
+    if (s.fixtures) { inv.fixtures = snapFix(s.fixtures.map(f => f.id)); for (const f of s.fixtures) send('light_fixture', { id: f.id, fields: { pos: f.pos, rot: f.rot, x: f.x, y: f.y } }); }
+    if (s.remove?.length) { inv.restore = gone(s.remove); send('light_fixtures_delete', { ids: s.remove }); }
+    if (s.restore?.length) {
+      inv.remove = nextIds(s.restore.length);
+      s.restore.forEach((g, k) => {
+        send('light_patch', { profile: g.profile, count: 1, universe: g.universe, address: g.address, name: g.name, group: g.group });
+        if (g.pos) send('light_fixture', { id: inv.remove![k], fields: { pos: g.pos, rot: g.rot, ...toPlot(g.pos as [number, number, number], stage) } });
+      });
+    }
+    return inv;
   }
   const remember = (s: Step) => { undo = [...undo.slice(-99), s]; redo = []; };
-  function back(from: Step[], to: Step[]) {
-    const s = from.pop(); if (!s) return;
-    to.push({ stage: s.stage ? $state.snapshot(stage) : undefined, fixtures: s.fixtures ? snapFix(s.fixtures.map(f => f.id)) : undefined });
-    apply(s);
-  }
+  function back(from: Step[], to: Step[]) { const s = from.pop(); if (s) to.push(apply(s)); }
   function saveStage(next: Stage) { remember({ stage: $state.snapshot(stage) }); send('light_stage', { stage: next }); }
   const patchObj = (id: string, p: Partial<StageObj>) => saveStage({ ...stage, objects: stage.objects.map(o => o.id === id ? { ...o, ...p } : o) });
   function placeFixture(id: number, pos: [number, number, number], rot: [number, number] | null) {
     remember({ fixtures: snapFix([id]) });
     send('light_fixture', { id, fields: { pos, ...(rot ? { rot } : {}), ...toPlot(pos, stage) } });
   }
-  function moved(m: Moved) {
-    if (m.kind === 'fixture') return placeFixture(Number(m.id), ui.snapTruss ? snapToTruss(m.pos, stage) ?? m.pos : m.pos, m.rot);
-    const o = stage.objects.find(q => q.id === m.id); if (!o) return;
-    const [sx, sy, sz] = m.scale, r2 = (v: number) => Math.round(v * 100) / 100;
-    patchObj(o.id, { x: m.pos[0], y: m.pos[1], z: m.pos[2], ry: m.rot[1], w: r2(o.w * sx), h: r2(o.h * sy), d: r2(o.d * (o.type === 'ring' ? sx : sz)) });
+  /** The gizmo let go: everything it moved, as one undo step. */
+  function moved(list: Moved[]) {
+    const fx = list.filter(m => m.kind === 'fixture'), ob = list.filter(m => m.kind === 'object');
+    remember({ fixtures: fx.length ? snapFix(fx.map(m => Number(m.id))) : undefined, stage: ob.length ? $state.snapshot(stage) : undefined });
+    for (const m of fx) {
+      const pos = ui.snapTruss && list.length === 1 ? snapToTruss(m.pos, stage) ?? m.pos : m.pos;
+      send('light_fixture', { id: Number(m.id), fields: { pos, rot: m.rot, ...toPlot(pos, stage) } });
+    }
+    if (!ob.length) return;
+    const r2 = (v: number) => Math.round(v * 100) / 100;
+    send('light_stage', { stage: { ...stage, objects: stage.objects.map(o => {
+      const m = ob.find(q => q.id === o.id); if (!m) return o;
+      const [sx, sy, sz] = m.scale;
+      return { ...o, x: m.pos[0], y: m.pos[1], z: m.pos[2], ry: m.rot[1], w: r2(o.w * sx), h: r2(o.h * sy), d: r2(o.d * (o.type === 'ring' ? sx : sz)) };
+    }) } });
   }
 
   // ---- adding: click a card (centre stage) or drag it onto the stage ----
@@ -56,6 +81,7 @@
   }
   function addFixture(profile: string, at?: [number, number, number]) {
     const id = Math.max(0, ...G().fixtures.map(f => f.id)) + 1;       // the engine numbers new fixtures after the last one
+    remember({ remove: [id] });
     send('light_patch', { profile, count: 1, universe: 1 });
     if (at) {
       const top = Math.max(stage.deck + 4.5, ...stage.objects.filter(o => o.type === 'truss' || o.type === 'ring').map(o => o.y));
@@ -73,6 +99,7 @@
   /** Patch fixtures and put each where it belongs (the engine numbers them after the last one). */
   function patchAt(list: { profile: string; pos: [number, number, number]; rot: [number, number] | null }[], group?: string) {
     let id = Math.max(0, ...G().fixtures.map(f => f.id));
+    remember({ remove: nextIds(list.length) });
     for (const f of list) {
       send('light_patch', { profile: f.profile, count: 1, universe: 1, group: group ?? null });
       send('light_fixture', { id: ++id, fields: { pos: f.pos, rot: f.rot, ...toPlot(f.pos, stage) } });
@@ -80,8 +107,10 @@
     return id;
   }
   function applyRig(r: Rig) {
-    if (r.objects.length) saveStage({ ...stage, objects: [...stage.objects, ...r.objects] });
+    const before = $state.snapshot(stage);
+    if (r.objects.length) send('light_stage', { stage: { ...stage, objects: [...stage.objects, ...r.objects] } });
     const last = patchAt(r.fixtures, r.group);
+    if (r.objects.length) undo[undo.length - 1].stage = before;       // one step takes back the structure and its lights
     ui.design = { kind: 'fixture', id: last };
   }
   let hangType = $state('zoomwash'), hangCount = $state(6);
@@ -106,6 +135,94 @@
       ui.design = { kind: 'fixture', id: patchAt([{ profile: selFix.profile, pos: [-p[0], p[1], p[2]], rot: r ? [r[0], -r[1]] : null }]) };
     }
   }
+  // ---- the selection (one or many) ----
+  const picks = $derived([ui.design, ...ui.more].filter((p): p is NonNullable<typeof p> => !!p));
+  const selObjs = $derived(picks.filter(p => p.kind === 'object').map(p => stage.objects.find(o => o.id === p.id)).filter((o): o is StageObj => !!o));
+  const selFixIds = $derived(picks.filter(p => p.kind === 'fixture').map(p => Number(p.id)));
+  const posOf = (p: { kind: string; id: string | number }): number[] => p.kind === 'object' ? (([o]) => o ? [o.x, o.y, o.z] : [0, 0, 0])([stage.objects.find(o => o.id === p.id)]) : fpos(G().fixtures.find(f => f.id === p.id));
+  function setMany(map: (p: number[], i: number, n: number) => number[]) {
+    const ordered = [...picks].sort((a, b) => posOf(a)[0] - posOf(b)[0]);
+    remember({ stage: $state.snapshot(stage), fixtures: snapFix(selFixIds) });
+    const next = new Map(ordered.map((p, i) => [`${p.kind}:${p.id}`, map(posOf(p), i, ordered.length)]));
+    send('light_stage', { stage: { ...stage, objects: stage.objects.map(o => { const q = next.get(`object:${o.id}`); return q ? { ...o, x: q[0], y: q[1], z: q[2] } : o; }) } });
+    for (const id of selFixIds) { const q = next.get(`fixture:${id}`)! as [number, number, number]; send('light_fixture', { id, fields: { pos: q, ...toPlot(q, stage) } }); }
+  }
+  const first = () => posOf(picks[0]);
+  const ALIGN: [string, string, () => void][] = [
+    ['Line up', 'Same height and depth as the first, spread evenly across', () => { const xs = picks.map(p => posOf(p)[0]), [a, b] = [Math.min(...xs), Math.max(...xs)], f = first();
+      setMany((_, i, n) => [n > 1 ? a + (b - a) * i / (n - 1) : a, f[1], f[2]]); }],
+    ['Same height', 'Everything at the first one\'s height', () => { const f = first(); setMany(p => [p[0], f[1], p[2]]); }],
+    ['Same depth', 'Everything at the first one\'s depth', () => { const f = first(); setMany(p => [p[0], p[1], f[2]]); }],
+    ['Spread evenly', 'Even gaps across, left to right', () => { const xs = picks.map(p => posOf(p)[0]), [a, b] = [Math.min(...xs), Math.max(...xs)]; setMany((p, i, n) => [n > 1 ? a + (b - a) * i / (n - 1) : a, p[1], p[2]]); }],
+    ['Centre', 'Centre the group on the stage', () => { const xs = picks.map(p => posOf(p)[0]), mid = (Math.min(...xs) + Math.max(...xs)) / 2; setMany(p => [p[0] - mid, p[1], p[2]]); }],
+  ];
+  function removeSelected() {
+    const step: Step = {};
+    if (selObjs.length) { step.stage = $state.snapshot(stage); send('light_stage', { stage: { ...stage, objects: stage.objects.filter(o => !selObjs.includes(o)) } }); }
+    if (selFixIds.length) { step.restore = gone(selFixIds); send('light_fixtures_delete', { ids: selFixIds }); }
+    remember(step); ui.design = null; ui.more = [];
+  }
+  function mirrorAll() {
+    const objs = selObjs.map(o => ({ ...o, id: obj(o.type, 0, 0, 0).id, x: -o.x, ry: -o.ry, name: o.name.replace(/left|right/i, m => (m.toLowerCase() === 'left' ? 'right' : 'left')) }));
+    if (objs.length) saveStage({ ...stage, objects: [...stage.objects, ...objs] });
+    const fx = G().fixtures.filter(f => selFixIds.includes(f.id)).map(f => { const p = fpos(f), r = ((f as any).rot ?? null) as number[] | null;
+      return { profile: f.profile, pos: [-p[0], p[1], p[2]] as [number, number, number], rot: r ? [r[0], -r[1]] as [number, number] : null }; });
+    if (fx.length) patchAt(fx);
+  }
+  function lockHide(key: 'locked' | 'hidden', on: boolean) {
+    const ids = new Set(selObjs.map(o => o.id));
+    saveStage({ ...stage, objects: stage.objects.map(o => ids.has(o.id) ? { ...o, [key]: on } : o) });
+    if (key === 'hidden' && on) { ui.design = null; ui.more = []; }
+  }
+  async function makeGroup() {
+    const name = await ask({ title: 'Make a group', message: `${selFixIds.length} fixtures: a group gets its own lane on the timeline.`, placeholder: 'e.g. Downstage wash' });
+    if (typeof name === 'string' && name) send('light_group', { name, fixtures: selFixIds });
+  }
+  // ---- presets: colour and where the heads point (in the programmer: they win over the looks until Clear) ----
+  const progOn = (values: object) => send('light_prog', { fixtures: selFixIds, values });
+  const drummer = () => { const d = stage.objects.find(o => o.type === 'drums' || o.type === 'dj'); return d ? [d.x, d.y + 1, d.z] : [0, stage.deck + 1.2, -stage.depth / 4]; };
+  const AIMS: [string, (i: number, n: number, p: number[]) => { pan: number; tilt: number } | number[]][] = [
+    ['Centre stage', () => [0, stage.deck + 1.2, 0]], ['Drummer', () => drummer()], ['Audience', () => [0, 1.6, stage.depth / 2 + 10]],
+    ['Down', () => ({ pan: 0.5, tilt: 1 })], ['Fan out', (i, n) => ({ pan: n > 1 ? 0.18 + 0.64 * i / (n - 1) : 0.5, tilt: 0.45 })],
+    ['Crossed', (i) => ({ pan: i % 2 ? 0.28 : 0.72, tilt: 0.55 })],
+  ];
+  function aimAt(k: number) {
+    const fx = G().fixtures.filter(f => selFixIds.includes(f.id)).sort((a, b) => fpos(a)[0] - fpos(b)[0]);
+    fx.forEach((f, i) => {
+      const t = AIMS[k][1](i, fx.length, fpos(f)), v = Array.isArray(t) ? aim(fpos(f), (f as any).rot ?? null, t) : t;
+      send('light_prog', { fixtures: [f.id], values: { ...v, dim: Math.max(0.01, ((G().programmer as any)[String(f.id)]?.dim ?? 1)) } });
+    });
+  }
+  async function recordLook() {
+    const name = await ask({ title: 'Record a look', message: 'Stores what is on stage now (with the programmer) as a new look.', placeholder: 'e.g. Big chorus' });
+    if (typeof name === 'string') send('light_record', { list: main.id, name: name || null });
+  }
+  const missing = $derived(G().fixtures.filter(f => !main.cues.some(c => String(f.id) in (c.values as Record<string, unknown>))).length);
+
+  // ---- the right-click menu ----
+  let menu = $state<{ x: number; y: number; items: ([string, () => void, string?] | null)[] } | null>(null);
+  function context(p: Picked, x: number, y: number) {
+    const o = p?.kind === 'object' ? stage.objects.find(q => q.id === p.id) : undefined, many = picks.length > 1;
+    const items: ([string, () => void, string?] | null)[] = !p ? [
+      ['Select all', () => { const all = [...stage.objects.map(o => ({ kind: 'object' as const, id: o.id })), ...G().fixtures.map(f => ({ kind: 'fixture' as const, id: f.id }))]; ui.design = all[0] ?? null; ui.more = all.slice(1); }, '⌘A'],
+      [ui.labels ? 'Hide labels' : 'Show labels', () => (ui.labels = !ui.labels), 'L'],
+      ...(stage.objects.some(o => (o as any).hidden) ? [['Show hidden parts', () => saveStage({ ...stage, objects: stage.objects.map(o => ({ ...o, hidden: false })) })] as [string, () => void]] : []),
+      ['Record a look…', recordLook],
+    ] : [
+      ['Focus', () => view?.focus(), 'F'],
+      ...(many ? [] : [['Duplicate', duplicate, '⌘D'] as [string, () => void, string]]),
+      [many ? `Mirror ${picks.length}` : 'Mirror', many ? mirrorAll : mirror, 'M'],
+      null,
+      ...(o && (o.type === 'truss' || o.type === 'ring') ? [[`Hang ${hangCount} × ${profiles()[hangType]?.name.split(' (')[0]} here`, () => hangOn(o)] as [string, () => void], ['Spread its fixtures evenly', () => spread(o)] as [string, () => void]] : []),
+      ...(selFixIds.length ? [['Test', () => selFixIds.forEach(id => test(id))] as [string, () => void], ['Point at centre stage', () => aimAt(0)] as [string, () => void], ['Point at the audience', () => aimAt(2)] as [string, () => void]] : []),
+      ...(selFixIds.length > 1 ? [['Make a group…', makeGroup] as [string, () => void]] : []),
+      ...(selObjs.length ? [[selObjs.every(q => (q as any).locked) ? 'Unlock' : 'Lock', () => lockHide('locked', !selObjs.every(q => (q as any).locked))] as [string, () => void], ['Hide', () => lockHide('hidden', true)] as [string, () => void]] : []),
+      null,
+      [many ? `Delete ${picks.length}` : selFixIds.length ? 'Remove from the patch' : 'Delete', removeSelected, '⌫'],
+    ];
+    menu = { x, y, items };
+  }
+
   function remove() { if (selObj) { saveStage({ ...stage, objects: stage.objects.filter(o => o.id !== selObj.id) }); ui.design = null; } }
   function duplicate() {
     if (!selObj) return;
@@ -134,15 +251,17 @@
     if ((e.target as HTMLElement).closest('input, textarea, select, [contenteditable]')) return;
     const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
     if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) back(redo, undo); else back(undo, redo); }
+    else if (mod && k === 'a') { e.preventDefault(); const all = [...stage.objects.filter(o => !(o as any).hidden).map(o => ({ kind: 'object' as const, id: o.id })), ...G().fixtures.map(f => ({ kind: 'fixture' as const, id: f.id }))]; ui.design = all[0] ?? null; ui.more = all.slice(1); }
     else if (mod && k === 'd') { e.preventDefault(); duplicate(); }
     else if (mod) return;
     else if (k === 'v') ui.fly = !ui.fly;
     else if (ui.fly) return;                         // flying: the keys move the camera
     else if (k === 'q') ui.gizmo = 'select'; else if (k === 'w') ui.gizmo = 'translate'; else if (k === 'e') ui.gizmo = 'rotate'; else if (k === 'r') ui.gizmo = 'scale';
     else if (k === 'f') view?.focus();
-    else if (k === 'm' && (selObj || selFix)) mirror();
-    else if (e.key === 'Escape') ui.design = null;
-    else if ((e.key === 'Delete' || e.key === 'Backspace') && selObj) { e.preventDefault(); remove(); }
+    else if (k === 'm' && picks.length) (picks.length > 1 ? mirrorAll : mirror)();
+    else if (e.key === 'Escape') { ui.design = null; ui.more = []; menu = null; }
+    else if ((e.key === 'Delete' || e.key === 'Backspace') && picks.length && (selObjs.length || picks.length > 1)) { e.preventDefault(); removeSelected(); }
+    else if (k === 'l') ui.labels = !ui.labels;
   }
 
   const FLOORS: [string, string][] = [['gloss', 'Black gloss'], ['blackdeck', 'Black stage deck'], ['wood', 'Oak planks'], ['concrete', 'Concrete'], ['rubber', 'Rubber tiles']];
@@ -201,7 +320,10 @@
       {:else}
         <ul class="tree">
           <li class="head">Stage parts</li>
-          {#each stage.objects as o (o.id)}<li><button type="button" class={{ on: sel?.id === o.id }} onclick={() => (ui.design = { kind: 'object', id: o.id })}><i>{GLYPH[o.type]}</i>{o.name}<small>{NAMES[o.type]}</small></button></li>{/each}
+          {#each stage.objects as o (o.id)}<li class="obj"><button type="button" class={{ on: picks.some(p => p.id === o.id), dim: (o as any).hidden }}
+            onclick={e => { if (e.shiftKey || e.metaKey) { ui.more = [...ui.more, { kind: 'object', id: o.id }]; } else { ui.design = { kind: 'object', id: o.id }; ui.more = []; } }}><i>{GLYPH[o.type]}</i>{o.name}<small>{(o as any).locked ? '🔒' : NAMES[o.type]}</small></button>
+            <button type="button" class="eye" title={(o as any).hidden ? 'Show' : 'Hide'} aria-label={(o as any).hidden ? `Show ${o.name}` : `Hide ${o.name}`}
+              onclick={() => saveStage({ ...stage, objects: stage.objects.map(q => q.id === o.id ? { ...q, hidden: !(q as any).hidden } : q) })}>{(o as any).hidden ? '◌' : '◉'}</button></li>{/each}
           <li class="head">Fixtures</li>
           {#each G().fixtures as f (f.id)}<li><button type="button" class={{ on: sel?.id === f.id }} onclick={() => (ui.design = { kind: 'fixture', id: f.id })}><i class="fx">{KIND[kindOf(f)]?.[1] || '●'}</i>{f.name}<small>{(f as any).pos ? `U${f.universe}.${f.address}` : 'not placed'}</small></button></li>{/each}
         </ul>
@@ -210,7 +332,8 @@
   </aside>
 
   <div class="view">
-    <Stage3D bind:this={view} mode="design" onmove={moved} ondrop={dropped} />
+    <Stage3D bind:this={view} mode="design" onmove={moved} ondrop={dropped} oncontext={context} />
+    {#if menu}<ContextMenu {...menu} onclose={() => (menu = null)} />{/if}
     <div class="pf-bar">
       <div class="tools" role="toolbar" aria-label="Tools">{#each tools as [t, g, title] (t)}<button type="button" class={{ on: ui.gizmo === t }} {title} aria-label={title} aria-pressed={ui.gizmo === t} onclick={() => (ui.gizmo = t)}>{g}</button>{/each}</div>
       <div class="tools"><button type="button" title="Undo (⌘Z)" aria-label="Undo" disabled={!undo.length} onclick={() => back(undo, redo)}>↶</button><button type="button" title="Redo (⇧⌘Z)" aria-label="Redo" disabled={!redo.length} onclick={() => back(redo, undo)}>↷</button></div>
@@ -226,12 +349,36 @@
       {#each main.cues as c, i (c.id)}{const cols = $derived(G().looks[i]?.colors || ['#333'])}
         <button type="button" class={['look', { on: i === cur }]} style="--a:{cols[0]};--b:{cols.at(-1)}" onclick={() => send('light_go', { list: main.id, cue: c.id })}>{c.name}</button>{/each}
       <span class="grow"></span>
+      {#if missing}<Button size="xs" variant="accent" title="Your looks were made before these lights: copy a light of the same kind into every look" onclick={() => send('light_cues_fill', { list: main.id })}>Add {missing} new light{missing === 1 ? '' : 's'} to the looks</Button>{/if}
+      <Button size="xs" icon="record" title="Store the stage as it looks now as a new look" onclick={recordLook}>Record look</Button>
+      <Button size="xs" variant="ghost" title="Hand every light back to the looks" onclick={() => send('light_clear', {})}>Clear</Button>
       <Button size="xs" variant={G().blackout ? 'danger' : 'ghost'} onclick={() => send('light_set', { key: 'blackout', value: !G().blackout })}>{G().blackout ? 'Blackout on' : 'Blackout'}</Button>
     </div>
   </div>
 
   <aside class="right">
-    {#if selObj}
+    {#if picks.length > 1}
+      <Panel title="{picks.length} selected">
+        {#snippet actions()}<Button size="xs" onclick={() => { ui.design = null; ui.more = []; }}>Done</Button>{/snippet}
+        <p class="hint">{selObjs.length} stage part{selObjs.length === 1 ? '' : 's'}, {selFixIds.length} light{selFixIds.length === 1 ? '' : 's'}. Drag the gizmo to move them together.</p>
+        <h5>Arrange</h5>
+        <div class="pf-quick">{#each ALIGN as [l, t, f] (l)}<button type="button" title={t} onclick={f}>{l}</button>{/each}</div>
+        <div class="pf-row"><Button size="sm" onclick={mirrorAll}>Mirror ⇆</Button>{#if selFixIds.length > 1}<Button size="sm" onclick={makeGroup}>Make a group</Button>{/if}
+          <span class="grow"></span><Button size="sm" variant="ghost" onclick={removeSelected}>Delete</Button></div>
+      </Panel>
+    {/if}
+    {#if selFixIds.length}
+      <Panel title="Presets · {selFixIds.length} light{selFixIds.length === 1 ? '' : 's'}">
+        <h5>Colour</h5>
+        <div class="pf-sw">{#each SWATCHES as [c, n] (c)}<button type="button" style="--c:{c}" title={n} aria-label={n} onclick={() => progOn({ hex: c, dim: 1 })}></button>{/each}</div>
+        <h5>Point at</h5>
+        <div class="pf-quick">{#each AIMS as [l], k (l)}<button type="button" onclick={() => aimAt(k)}>{l}</button>{/each}</div>
+        <div class="pf-row"><Button size="xs" onclick={() => progOn({ dim: 1 })}>Full</Button><Button size="xs" onclick={() => progOn({ dim: 0 })}>Out</Button>
+          <span class="grow"></span><Button size="xs" variant="ghost" title="Hand the lights back to the looks" onclick={() => send('light_clear', {})}>Clear</Button></div>
+        <p class="hint">Presets go in the programmer and win over the looks until Clear. <b>Record look</b> (bottom) keeps them.</p>
+      </Panel>
+    {/if}
+    {#if selObj && picks.length < 2}
       <Panel title={NAMES[selObj.type]}>
         {#snippet actions()}<Button size="xs" variant="ghost" title="Focus (F)" onclick={() => view?.focus()}>Focus</Button><Button size="xs" onclick={() => (ui.design = null)}>Done</Button>{/snippet}
         <input class="field pf-name" value={selObj.name} aria-label="Name" onchange={e => patchObj(selObj.id, { name: e.currentTarget.value })} />
@@ -264,7 +411,7 @@
         {/if}
         <div class="pf-row"><Button size="sm" onclick={duplicate}>Duplicate ⌘D</Button><Button size="sm" title="A copy on the other side of the stage" onclick={mirror}>Mirror ⇆</Button><span class="grow"></span><Button size="sm" variant="ghost" onclick={remove}>Delete</Button></div>
       </Panel>
-    {:else if selFix}
+    {:else if selFix && picks.length < 2}
       {const p = $derived(fpos(selFix))}{const r = $derived(((selFix as any).rot ?? [0, 0]) as number[])}
       <Panel title="Fixture">
         {#snippet actions()}<Button size="xs" variant="ghost" onclick={() => view?.focus()}>Focus</Button><Button size="xs" onclick={() => (ui.design = null)}>Done</Button>{/snippet}
@@ -278,7 +425,7 @@
         <div class="pf-row"><Button size="sm" active={testing === selFix.id} onclick={() => test(selFix.id)}>Test</Button><Button size="sm" title="Add the same fixture on the other side" onclick={mirror}>Mirror ⇆</Button><span class="grow"></span>
           <Button size="sm" variant="ghost" onclick={() => { send('light_fixtures_delete', { ids: [selFix.id] }); ui.design = null; }}>Remove</Button></div>
       </Panel>
-    {:else}
+    {:else if !picks.length}
       <Panel title="Stage">
         <h5>Deck</h5>
         <div class="g3"><Num label="W" value={stage.width} min={4} max={60} step={0.5} onchange={v => saveStage({ ...stage, width: v })} /><Num label="D" value={stage.depth} min={3} max={40} step={0.5} onchange={v => saveStage({ ...stage, depth: v })} /><Num label="H" value={stage.deck} min={0} max={3} step={0.1} onchange={v => saveStage({ ...stage, deck: v })} /></div>
@@ -334,6 +481,13 @@
   .tree button.on { background: var(--accent-bg); color: var(--text); box-shadow: inset 0 0 0 1px rgba(10,132,255,.4); }
   .tree i { font-style: normal; width: 14px; text-align: center; color: var(--text-3); }
   .tree .fx { color: var(--yellow); }
+  .tree .obj { display: flex; }
+  .tree .obj > button:first-child { flex: 1; min-width: 0; }
+  .tree .eye { width: 26px; flex: none; justify-content: center; color: var(--text-3); padding: 0; }
+  .tree .dim { opacity: .45; }
+  .pf-sw { display: flex; flex-wrap: wrap; gap: 5px; }
+  .pf-sw button { width: 22px; height: 22px; border: 0; border-radius: 50%; background: var(--c); cursor: pointer; box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); }
+  .pf-sw button:hover { transform: scale(1.12); box-shadow: 0 0 10px var(--c); }
   .view { position: relative; min-width: 0; overflow: hidden; }
   .pf-bar { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; pointer-events: none; z-index: 4; }
   .pf-bar > :not(.grow) { pointer-events: auto; }

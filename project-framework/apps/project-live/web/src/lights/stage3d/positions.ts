@@ -154,3 +154,17 @@ export function snapToTruss(p: [number, number, number], st: Stage): [number, nu
   }
   return best;
 }
+
+/** Pan and tilt (0..1) that aim a moving head hung at `pos`, turned by `rot`, at `target` (as the 3D view moves heads). */
+export function aim(pos: number[], rot: number[] | null, target: number[]) {
+  const D = Math.PI / 180, [tx, ty, tz] = [target[0] - pos[0], target[1] - pos[1], target[2] - pos[2]];
+  let [x, y, z] = [tx, ty, tz];
+  const l = Math.hypot(x, y, z) || 1; x /= l; y /= l; z /= l;
+  if (rot) {                                         // into the fixture's own frame: undo the turn, then the tilt
+    const yw = -rot[1] * D, tl = -rot[0] * D;
+    [x, z] = [x * Math.cos(yw) + z * Math.sin(yw), -x * Math.sin(yw) + z * Math.cos(yw)];
+    [y, z] = [y * Math.cos(tl) - z * Math.sin(tl), y * Math.sin(tl) + z * Math.cos(tl)];
+  }
+  const a = Math.max(-1.25, Math.min(0, -Math.asin(Math.max(-1, Math.min(1, z))))), c = Math.max(-0.7, Math.min(0.7, Math.atan2(x, -y)));
+  return { pan: Math.round((c / 1.4 + 0.5) * 1000) / 1000, tilt: Math.round((1 + a / 1.25) * 1000) / 1000 };
+}
