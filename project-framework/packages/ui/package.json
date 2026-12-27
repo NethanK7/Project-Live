@@ -1,0 +1,9 @@
+{
+  "name": "@project-framework/ui",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Project Framework's window side: core.js / kit.js / shell.js (plain JS, served at /framework/) and the Svelte component kit in svelte/.",
+  "type": "module",
+  "exports": { ".": "./svelte/index.ts", "./core": "./core.js" },
+  "peerDependencies": { "svelte": "^5.0.0" }
+}

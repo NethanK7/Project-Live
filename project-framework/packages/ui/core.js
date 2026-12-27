@@ -7,6 +7,8 @@
 //   title, icon, order
 //   page      true: the module has a page in the bottom page bar
 //   render()  the page's HTML; called on entering the page and on every engine update while visible
+//   mount(el) or a page drawn by a component (Svelte, from packages/ui/svelte): called once with the
+//             empty page element, returns a function that unmounts it. Takes over from render().
 //   live()    fast updates while visible (audio level, light colours, ~10 a second), done by hand
 //   liveRender ['live'] or ['lights']: simply re-render the page on those fast messages instead
 //   actions   { name(el, event) }: run by data-act / data-change / data-input="id.name" in any markup
@@ -70,9 +72,14 @@ export const app = {
       if (!el) continue;
       const vis = m.id === this.page;
       if (el.hidden === vis) el.hidden = !vis;
-      if (vis) { patch(el, m.render()); m.live?.(); if (entered) el.classList.add('enter'), setTimeout(() => el.classList.remove('enter'), 220); }
+      if (vis) {
+        if (m.mount) { if (!el._unmount) { el.replaceChildren(); el._html = null; el._unmount = m.mount(el) || (() => {}); } }
+        else patch(el, m.render());
+        m.live?.();
+        if (entered) el.classList.add('enter'), setTimeout(() => el.classList.remove('enter'), 220);
+      }
     }
-    for (const el of $$('.page', ws)) if (!this.on(el.dataset.page)) el.remove();   // a module was turned off
+    for (const el of $$('.page', ws)) if (!this.on(el.dataset.page)) { el._unmount?.(); el.remove(); }   // a module was turned off
   },
 };
 
