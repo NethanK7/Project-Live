@@ -55,14 +55,16 @@ kbd { font: 500 10.5px var(--mono); padding: 1px 5px; border-radius: var(--r-xs)
 body { display: grid; grid-template-rows: 46px minmax(0, 1fr) 54px; }
 .topbar { display: flex; align-items: center; gap: 10px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; position: relative; }
 .topbar > * { -webkit-app-region: no-drag; }
-html.tauri .topbar { padding-left: 84px; }
+html.tauri .topbar { padding-left: 98px; }
 .brand { display: flex; align-items: center; gap: 8px; -webkit-app-region: drag; }
 .brand img { width: 18px; height: 20px; object-fit: contain; }
 .brand b { font-weight: 600; letter-spacing: -.01em; }
-/* Project Framework's mark: the platform, first in every app's top bar */
+/* Project Framework's mark: the main rounded gradient ring logo */
+.fw-logo, .fw-mark i { display: inline-block; width: 18px; height: 18px; border-radius: 5px; flex: 0 0 auto;
+  background: conic-gradient(from 200deg, #0a84ff, #bf5af2, #ff375f, #ff9f0a, #0a84ff);
+  -webkit-mask: radial-gradient(circle at 50% 50%, transparent 4px, #000 4.5px); mask: radial-gradient(circle at 50% 50%, transparent 4px, #000 4.5px); }
 .fw-mark { display: inline-flex; align-items: center; gap: 7px; -webkit-app-region: drag; }
-.fw-mark i { width: 16px; height: 16px; border-radius: 4px; background: conic-gradient(from 200deg, #0a84ff, #bf5af2, #ff375f, #ff9f0a, #0a84ff);
-  -webkit-mask: radial-gradient(circle at 50% 50%, transparent 3.5px, #000 4px); mask: radial-gradient(circle at 50% 50%, transparent 3.5px, #000 4px); }
+.fw-mark i { width: 16px; height: 16px; border-radius: 4px; -webkit-mask: radial-gradient(circle at 50% 50%, transparent 3.5px, #000 4px); mask: radial-gradient(circle at 50% 50%, transparent 3.5px, #000 4px); }
 .fw-mark b { font-weight: 600; letter-spacing: -.01em; }
 .fw-about { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 18px; }
 .crumb-sep { color: var(--line-3); font-size: 18px; font-weight: 300; }

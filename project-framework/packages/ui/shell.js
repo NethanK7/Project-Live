@@ -10,9 +10,7 @@ let conn = false;
 function renderTop() {
   const S = app.S, L = app.L, p = app.playlist();
   patch($('#topbar'), `
-    <div class="fw-mark" title="Project Framework ${esc(FRAMEWORK_VERSION)}: the framework this app is built on"><i></i><b>Project Framework</b></div>
-    <span class="crumb-sep">/</span>
-    <div class="brand">${app.brand.logo ? `<img src="${esc(app.brand.logo)}" alt="">` : ''}<b>${esc(app.brand.name)}</b></div>
+    <div class="brand" title="Built on Project Framework ${esc(FRAMEWORK_VERSION)}"><span class="fw-logo" aria-hidden="true"></span><b>${esc(app.brand.name)}</b></div>
     <span class="crumb-sep">/</span>
     <label class="crumb" title="Playlist">${ic('list', 'sm')}<select data-change="shell.playlist" aria-label="Playlist">${L.playlists.lists.map(x =>
       `<option value="${esc(x.id)}" ${x.id === p?.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
