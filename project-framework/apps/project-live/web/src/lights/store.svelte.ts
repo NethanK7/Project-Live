@@ -49,7 +49,10 @@ export const ui = $state({
   design: null as { kind: 'fixture' | 'object'; id: string | number } | null,     // what is selected in the Stage designer
   gizmo: prefs.get<'select' | 'translate' | 'rotate' | 'scale'>('lights.gizmo', 'translate'),
   room: prefs.get<number>('lights.room', 0.35),       // the room's lights: 0 dark (the show alone) .. 1 everything lit up
-  fly: false,                                          // the free camera (WASD + drag to look)
+  fly: false,
+  snapTruss: prefs.get<boolean>('lights.snapTruss', true),   // fixtures moved near a truss clip onto it
+  autoOpen: {} as Record<string, boolean>,            // lanes showing their automation
+  autoParam: {} as Record<string, string>,           // which curve each lane shows                                          // the free camera (WASD + drag to look)
   grid: prefs.get<boolean>('lights.grid', true),
 });
 $effect.root(() => {
@@ -63,6 +66,7 @@ $effect.root(() => {
   $effect(() => prefs.set('lights.gizmo', ui.gizmo));
   $effect(() => prefs.set('lights.room', ui.room));
   $effect(() => prefs.set('lights.grid', ui.grid));
+  $effect(() => prefs.set('lights.snapTruss', ui.snapTruss));
 });
 
 export const profiles = () => { const g = G(); return Object.fromEntries([...g.builtin, ...(g.profiles as any[])].map(p => [p.id, p])) as Record<string, any>; };

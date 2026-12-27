@@ -6,6 +6,7 @@
   import { app, pickFiles } from '/framework/core.js';
   import { mmss, prefs } from '/framework/kit.js';
   import { DEFAULT_VIBE, G, groupName, live, openSong, react, SECTION, send, songs, STEMS, timeline, ui, VIBES, type Clip, type Lane } from '../store.svelte';
+  import AutoLane from './AutoLane.svelte';
   import ViewSwitch from './ViewSwitch.svelte';
 
   const NAME_W = 150;
@@ -173,7 +174,9 @@
           </div></div>
         {#each t!.lanes as ln (ln.id)}
           <div class={['pf-row lane', { sel: ui.clip?.lane === ln.id && !ui.clip.clip }]}>
-            <button type="button" class="pf-name" onclick={() => { ui.clip = { lane: ln.id }; ui.stem = null; }}><b>{ln.name}</b><small>{ln.role} · {groupName(ln.group)}</small></button>
+            <div class="lname"><button type="button" class="pf-name" onclick={() => { ui.clip = { lane: ln.id }; ui.stem = null; }}><b>{ln.name}</b><small>{ln.role} · {groupName(ln.group)}</small></button>
+              <button type="button" class={['autobtn', { on: ui.autoOpen[ln.id], has: Object.keys((ln as any).auto || {}).length }]} title="Automation: curves for this lane"
+                aria-pressed={!!ui.autoOpen[ln.id]} onclick={() => (ui.autoOpen = { ...ui.autoOpen, [ln.id]: !ui.autoOpen[ln.id] })}>⌁</button></div>
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div class="pf-body" style="width:{W}px" ondblclick={e => e.target === e.currentTarget && addClip(ln, e)}>
               {#each a.downbeats || [] as d, i (d)}<i class={['pf-bar', { four: i % 4 === 0 }]} style="left:{X(d)}px"></i>{/each}
@@ -186,6 +189,7 @@
               {/each}
             </div>
           </div>
+          {#if ui.autoOpen[ln.id]}<AutoLane lane={ln} song={ui.song!} {a} {W} zoom={ui.zoom} {head} />{/if}
         {/each}
         <div class="pf-row add"><div class="pf-name"><Button size="xs" variant="ghost" icon="plus" onclick={() => send('light_tl_lane', { song: ui.song!, fields: { name: 'Lane', role: 'wash' } })}>Lane</Button></div></div>
         {#if a.stems}
@@ -241,6 +245,12 @@
   button.pf-name { cursor: pointer; }
   button.pf-name:hover { background: var(--surface-2); }
   .pf-name b, .pf-name small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .lname { position: sticky; left: 0; z-index: 3; display: flex; width: 150px; flex: none; background: var(--surface); border-right: 1px solid var(--line); }
+  .lname .pf-name { position: static; width: auto; flex: 1; min-width: 0; border-right: 0; }
+  .autobtn { width: 24px; border: 0; background: none; color: var(--text-3); cursor: pointer; font-size: 15px; }
+  .autobtn:hover { color: var(--text); }
+  .autobtn.has { color: #ff453a; }
+  .autobtn.on { background: rgba(255, 69, 58, .14); color: #ff453a; }
   .pf-name small { color: var(--text-3); font-size: 10.5px; text-transform: capitalize; }
   .pf-body { position: relative; flex: none; }
   .ruler { height: 22px; position: sticky; top: 0; z-index: 4; background: var(--bg); }
