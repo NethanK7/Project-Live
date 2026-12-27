@@ -1,23 +1,4 @@
 {
-  "ai": {
-    "module": "ai",
-    "doc": "",
-    "params": {
-      "key": {
-        "type": "string",
-        "required": true
-      },
-      "value": {
-        "type": "any",
-        "required": true
-      }
-    }
-  },
-  "audio_stop": {
-    "module": "ai",
-    "doc": "",
-    "params": {}
-  },
   "black": {
     "module": "lyrics",
     "doc": "",
@@ -44,16 +25,6 @@
     "module": "sound",
     "doc": "",
     "params": {}
-  },
-  "forget": {
-    "module": "ai",
-    "doc": "",
-    "params": {
-      "song": {
-        "type": "string",
-        "required": true
-      }
-    }
   },
   "go": {
     "module": "lyrics",
@@ -488,6 +459,16 @@
       }
     }
   },
+  "light_stage": {
+    "module": "lights",
+    "doc": "The stage designer: the stage's size, finishes and everything on it.",
+    "params": {
+      "stage": {
+        "type": "any",
+        "required": true
+      }
+    }
+  },
   "light_step": {
     "module": "lights",
     "doc": "",
@@ -597,16 +578,6 @@
       }
     }
   },
-  "light_tl_follow": {
-    "module": "lights",
-    "doc": "",
-    "params": {
-      "on": {
-        "type": "boolean",
-        "required": true
-      }
-    }
-  },
   "light_tl_generate": {
     "module": "lights",
     "doc": "",
@@ -711,17 +682,6 @@
       }
     }
   },
-  "listen_start": {
-    "module": "ai",
-    "doc": "",
-    "params": {
-      "song": {
-        "type": "any",
-        "required": false,
-        "default": null
-      }
-    }
-  },
   "media_add": {
     "module": "media",
     "doc": "",
@@ -776,16 +736,6 @@
         "type": "boolean",
         "required": false,
         "default": false
-      }
-    }
-  },
-  "mode": {
-    "module": "lyrics",
-    "doc": "",
-    "params": {
-      "value": {
-        "type": "string",
-        "required": true
       }
     }
   },
@@ -901,17 +851,6 @@
         "required": true
       },
       "value": {
-        "type": "any",
-        "required": false,
-        "default": null
-      }
-    }
-  },
-  "record_start": {
-    "module": "ai",
-    "doc": "",
-    "params": {
-      "song": {
         "type": "any",
         "required": false,
         "default": null
