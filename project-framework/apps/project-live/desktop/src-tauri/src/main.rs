@@ -564,7 +564,7 @@ fn open_operator(app: &AppHandle) -> tauri::Result<()> {
     let builder = WebviewWindowBuilder::new(app, "operator", url("/"))
         .title("Project Live")
         .inner_size(1440.0, 900.0)
-        .min_inner_size(1100.0, 680.0)
+        .min_inner_size(960.0, 600.0)
         .background_color(BACKGROUND)
         .initialization_script(INIT_JS);
     // Traffic lights over the UI's own top bar, like Electron's hiddenInset.

@@ -30,7 +30,7 @@
 
   // -webkit-app-region does nothing in WKWebView, so drag the window
   // by its top bar ourselves (but not by the controls inside it).
-  const BAR = 'header.top, header.toolbar';
+  const BAR = 'header.topbar, header.top, header.toolbar';    // the shell's top bar (packages/ui/shell.js)
   const CONTROLS = 'button, input, select, textarea, a, [role=button], .seg, .no-drag';
   document.addEventListener('mousedown', e => {
     if (e.button !== 0 || !e.target.closest) return;
