@@ -4,8 +4,7 @@
     2. vibe      plain words -> palette, energy, movement, strobe, how it builds   (parse_vibe)
     3. generate  one lane per fixture group, clips for every section             (generate)
     4. edit      move, stretch, recolour, add or delete clips in the app
-    5. play      from the transport, or locked to the band: while the AI follows the song, the
-                 timeline sits at the position it hears, and effects run on the song's real beats
+    5. play      from the transport; effects run on the song's real beats
 
 A clip:  {"id", "start", "end", "kind": "look" | "hit", "colors": [hex], "level": 0..1,
           "from": 0..1 | None (ramp from this level to `level` across the clip), "fx": type | None,
@@ -243,27 +242,20 @@ def clean_clip(c, duration):
 
 # ---- playback --------------------------------------------------------------------------------------
 class Player:
-    """Where the timeline is: from the transport (play / pause / seek) or from the band (the AI)."""
+    """Where the timeline is: play, pause and seek from the transport."""
     def __init__(self):
-        self.song, self.at, self.stamp, self.playing, self.by = None, 0.0, 0.0, False, "transport"
+        self.song, self.at, self.stamp, self.playing = None, 0.0, 0.0, False
         self.last_hit = {}
 
     def position(self, now=None):
         now = time.monotonic() if now is None else now
         return self.at + (now - self.stamp if self.playing else 0.0)
 
-    def set(self, song, at, playing, by="transport", now=None):
-        self.song, self.at, self.playing, self.by = song, float(at), bool(playing), by
+    def set(self, song, at, playing, now=None):
+        self.song, self.at, self.playing = song, float(at), bool(playing)
         self.stamp = time.monotonic() if now is None else now
         self.last_hit = {}                             # after a seek, hits fire again
 
-    def follow(self, song, pos, now=None):
-        """The AI heard `song` at `pos` seconds: lock to it (small corrections are smoothed)."""
-        now = time.monotonic() if now is None else now
-        if self.song != song or not self.playing or abs(self.position(now) - pos) > 0.6:
-            self.set(song, pos, True, "band", now)
-        else:                                          # within 0.6 s: ease towards what we hear
-            self.at, self.stamp = self.position(now) + (pos - self.position(now)) * 0.1, now
 
     def stop(self):
         self.playing = False

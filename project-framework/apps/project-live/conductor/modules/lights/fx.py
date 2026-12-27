@@ -44,19 +44,12 @@ def clean_fx(fx, fixture_ids):
 
 
 class Clock:
-    """The beat: tempo from the AI (what the band plays), from taps, or typed in."""
-    def __init__(self, cfg, heard):
-        self.cfg, self.heard = cfg, heard          # cfg: {"source": "ai"|"tap"|"manual", "bpm": float}
+    """The beat: tapped or typed in (a song's timeline brings its own, see Lights.bpm)."""
+    def __init__(self, cfg):
+        self.cfg = cfg                             # {"source": "tap" | "manual", "bpm": float}
         self.beats, self.taps = 0.0, []
 
     def bpm(self):
-        if self.cfg["source"] == "ai":
-            try:
-                b = self.heard()
-            except Exception:
-                b = None
-            if b and 40 <= b <= 240:
-                return float(b)
         return float(self.cfg.get("bpm") or FALLBACK_BPM)
 
     def tick(self, dt):
