@@ -27,7 +27,7 @@ def run(app, cmd):
 def test_every_command_has_exactly_one_owner(app):
     owners = {t: m.id for t, (m, _) in app.routes.items() if m}
     assert owners["go"] == "lyrics" and owners["media_play"] == "media" and owners["input_select"] == "sound"
-    assert owners["listen_start"] == "ai" and owners["light_set"] == "lights" and owners["osc"] == "remote"
+    assert "listen_start" not in owners and owners["light_set"] == "lights" and owners["osc"] == "remote"
     with pytest.raises(ValueError, match="Unknown command"):
         run(app, {"type": "nope"})
 

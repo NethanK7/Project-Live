@@ -43,17 +43,6 @@ def test_slides_preview_take_and_layers(show):
     assert o["hidden"] and not o["logo"] and not o["message"]
 
 
-def test_assist_mode_suggests_and_auto_mode_goes(show):
-    show.set_mode("assist")
-    show.ai_slide("amazing-grace", 3)
-    assert show.preview["by"] == "ai" and show.live["song"] is None
-    show.take()
-    assert show.live == {"song": "amazing-grace", "slide": 3}
-    show.set_mode("auto")
-    show.ai_slide("amazing-grace", 5)
-    assert show.live["slide"] == 5
-
-
 def test_arrangement_and_cues_cleared_when_order_changes(show):
     sid = show.save_song(None, "Test", "", "[Verse 1]\na\n\nb\n[Chorus]\nc")
     assert len(songlib.flat(show.songs[sid])) == 3

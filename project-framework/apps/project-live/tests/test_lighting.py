@@ -157,8 +157,8 @@ def test_follow_and_chase_step_on_their_own(tmp_path, monkeypatch):
 
 # ---- beat, effects, safety ----------------------------------------------------------------------------
 def test_tap_tempo_sets_the_bpm_and_lands_on_the_beat():
-    cfg = {"source": "ai", "bpm": 120.0}
-    c = Clock(cfg, lambda: None)
+    cfg = {"source": "manual", "bpm": 120.0}
+    c = Clock(cfg)
     c.beats = 3.4
     for t in (10.0, 10.5, 11.0, 11.5):
         c.tap(t)
@@ -166,7 +166,7 @@ def test_tap_tempo_sets_the_bpm_and_lands_on_the_beat():
     for t in (20.0, 20.4, 20.8):
         c.tap(t)
     assert cfg["bpm"] == 150.0
-    assert Clock({"source": "ai", "bpm": 90}, lambda: 128).bpm() == 128 and Clock({"source": "ai", "bpm": 90}, lambda: None).bpm() == 90
+    assert Clock({"source": "manual", "bpm": 90}).bpm() == 90
 
 
 def test_sequencer_flashes_never_exceed_three_a_second():

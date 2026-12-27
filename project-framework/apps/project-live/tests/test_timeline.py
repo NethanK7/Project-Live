@@ -1,4 +1,4 @@
-"""Song timelines: the vibe, the analysis, generated lanes, playback (on its own and with the band),
+"""Song timelines: the vibe, the analysis, generated lanes, playback,
 the hit cap, and the patch planner moving fixtures to the next universe."""
 import sys
 from pathlib import Path
@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 from conductor.model import songs as songlib  # noqa: E402
 from conductor.model.show import Show  # noqa: E402
 from conductor.modules.lights.console import Lights  # noqa: E402
-from conductor.modules.lights.timeline import Player, beat_at, parse_vibe  # noqa: E402
+from conductor.modules.lights.timeline import beat_at, parse_vibe  # noqa: E402
 from project_framework.kits.audio.analysis import analyse  # noqa: E402
 
 SR = 22050
@@ -51,10 +51,10 @@ def test_analysis_finds_the_tempo_the_quiet_intro_and_the_drop(tmp_path):
     assert 20 <= drop["start"] <= 28 and drop["energy"] > a["sections"][0]["energy"]
 
 
-def make(tmp_path, monkeypatch, heard=lambda: None):
+def make(tmp_path, monkeypatch):
     monkeypatch.setattr(songlib, "SONG_DIR", tmp_path / "songs")
     monkeypatch.setattr(songlib, "REF_DIR", tmp_path / "refs")
-    L = Lights(Show(), position=heard)
+    L = Lights(Show())
     L.set("reactive", 0)
     return L
 
@@ -85,20 +85,24 @@ def test_generate_writes_lanes_for_the_rig_and_plays_them(tmp_path, monkeypatch)
     assert L.values[1]["dim"] > intro and L.values[1]["r"] > L.values[1]["b"]          # brighter on the drop, warm
 
 
-def test_timeline_locks_to_the_band(tmp_path, monkeypatch):
-    heard = {"v": None}
-    L = make(tmp_path, monkeypatch, heard=lambda: heard["v"])
+def test_groups_added_after_analysis_get_a_lane_when_generating(tmp_path, monkeypatch):
+    L = make(tmp_path, monkeypatch)
     song_audio(tmp_path / "s.wav")
     L.tl_audio("s1", str(tmp_path / "s.wav"))
     L.tl_analyse("s1")
-    heard["v"] = ("s1", 30.0)
-    L.tick(0.025, 500.0)
-    assert L.player.playing and L.player.by == "band" and abs(L.player.position(500.0) - 30.0) < 0.01
-    beats = L.cfg["timelines"]["s1"]["analysis"]["beats"]
-    assert abs(L.clock.beats - beat_at(30.0, beats)) < 0.01                             # effects on the song's beat
-    heard["v"] = None
-    L.tick(0.025, 500.1)
-    assert not L.player.playing                                                        # the AI lost it: stop
+    first = [ln["id"] for ln in L.cfg["timelines"]["s1"]["lanes"]]
+    L.patch_add("wash16", count=2, universe=1)                # the rig grows after the song was analysed
+    movers = [f["id"] for f in L.cfg["fixtures"] if f["profile"] == "wash16"]
+    L.group_save(None, "Movers", movers)
+    L.tl_generate("s1", "party")
+    lanes = L.cfg["timelines"]["s1"]["lanes"]
+    assert [ln["id"] for ln in lanes][:len(first)] == first       # the lanes already there are kept
+    mv = next(ln for ln in lanes if ln["name"] == "Movers")
+    assert mv["role"] == "movers" and mv["clips"]
+    L.tl_generate("s1", "party")
+    assert len(L.cfg["timelines"]["s1"]["lanes"]) == len(lanes)   # and never added twice
+
+
 
 
 def test_hits_never_exceed_three_a_second(tmp_path, monkeypatch):
@@ -130,13 +134,6 @@ def test_patch_planner_rolls_into_the_next_universe(tmp_path, monkeypatch):
     assert (movers[44]["universe"], movers[44]["address"]) == (2, 1) and (movers[45]["universe"], movers[45]["address"]) == (2, 12)
 
 
-def test_player_follow_eases_small_drift():
-    p = Player()
-    p.follow("s", 10.0, now=0.0)
-    p.follow("s", 10.3, now=0.0)                               # small drift: eased, not jumped
-    assert 10.0 < p.position(0.0) < 10.1
-    p.follow("s", 20.0, now=0.0)                               # a jump: snap
-    assert p.position(0.0) == 20.0
 
 
 def test_score_lands_on_every_beat_and_punches_on_kicks():
