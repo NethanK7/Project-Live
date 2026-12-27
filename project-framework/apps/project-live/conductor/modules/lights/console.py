@@ -342,6 +342,26 @@ class Lights:
         self._changed()
 
     # ---- editing the show ---------------------------------------------------------------------
+    def cues_fill(self, lid):
+        """Fixtures that a list's cues never mention join every cue, copying a fixture of the same kind
+        already in it (or any fixture in it): lights added after the looks were made stop being dark."""
+        with self.lock:
+            cl, profiles = self._list(lid), self.profiles()
+            kind = {f["id"]: profiles[f["profile"]].get("model", profiles[f["profile"]]["kind"]) for f in self.cfg["fixtures"]}
+            n = 0
+            for c in cl["cues"]:
+                have = {int(k): v for k, v in c["values"].items()}
+                if not have:
+                    continue
+                for fid in kind:
+                    if fid in have:
+                        continue
+                    donor = next((v for k, v in have.items() if kind.get(k) == kind[fid]), next(iter(have.values())))
+                    c["values"][str(fid)] = dict(donor)
+                    n += 1
+        self._changed()
+        return n
+
     def cue_set(self, lid, cue, fields):
         with self.lock:
             c = next((c for c in self._list(lid)["cues"] if c["id"] == cue), None)

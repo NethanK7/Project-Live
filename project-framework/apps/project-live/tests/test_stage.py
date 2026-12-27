@@ -69,3 +69,22 @@ def test_adding_more_of_a_kind_joins_its_group_and_numbers_on(tmp_path, monkeypa
     assert len(groups) == 1 and groups[0]["fixtures"] == [f["id"] for f in beams]
     L.patch_add("beam", count=2, group="Floor package")      # a lighting position names its own group
     assert next(g for g in L.cfg["groups"] if g["name"] == "Floor package")["fixtures"] == [f["id"] for f in L.cfg["fixtures"][-2:]]
+
+
+def test_new_fixtures_join_the_looks_and_parts_can_be_locked(tmp_path, monkeypatch):
+    monkeypatch.setattr(songlib, "SONG_DIR", tmp_path / "songs")
+    monkeypatch.setattr(songlib, "REF_DIR", tmp_path / "refs")
+    monkeypatch.setattr(songlib, "base", lambda: tmp_path)
+    L = Lights(Show())
+    main = L.cfg["cuelists"][0]
+    before = {c["id"]: dict(c["values"]) for c in main["cues"]}
+    L.patch_add("drgb", count=2)                          # added after the looks were recorded
+    new = [f["id"] for f in L.cfg["fixtures"][-2:]]
+    assert L.cues_fill(main["id"]) > 0
+    for c in main["cues"]:
+        if before[c["id"]]:
+            assert all(str(fid) in c["values"] for fid in new)
+            assert c["values"][str(new[0])] in list(before[c["id"]].values())     # a copy of a light already in the look
+    assert L.cues_fill(main["id"]) == 0                   # nothing left to fill
+    st = clean_stage({"objects": [{"type": "truss", "locked": 1, "hidden": True}, {"type": "riser"}]})
+    assert st["objects"][0]["locked"] and st["objects"][0]["hidden"] and not st["objects"][1]["locked"]

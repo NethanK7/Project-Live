@@ -89,6 +89,12 @@ class Lights(Module):
     def record(self, list: str, name=None, cue=None):
         self.console.record(list, name, cue)
 
+    @command("light_cues_fill")
+    def cues_fill(self, list: str):
+        """Light the fixtures a list's cues leave out (added after the looks were recorded)."""
+        n = self.console.cues_fill(list)
+        self.show.say(f"Lights: {n} fixture settings added to the looks" if n else "Lights: every fixture is already in the looks", "light")
+
     # ---- cues and lists ----
     @command("light_cue")
     def cue(self, list: str, cue: str, fields: dict):

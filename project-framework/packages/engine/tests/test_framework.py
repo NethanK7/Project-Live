@@ -163,3 +163,21 @@ def test_every_builtin_fixture_type_encodes_and_has_a_3d_look():
     assert list(encode({}, bar, {"dim": 1.0, "r": 1.0, "g": 0.0, "b": 0.0})) == [255, 0, 0] * 8       # every pixel gets the colour
     assert clean_profile({"name": "Mine", "model": "laser", "channels": [{"attr": "r"}]})["model"] == "laser"
     assert clean_profile({"name": "Mine", "model": "rocket", "channels": [{"attr": "pan"}]})["model"] == "wash"
+
+
+def test_a_busy_engine_never_leaves_a_window_behind():
+    # Many changes in a burst: the window gets the newest state (once), and every one-off message, in order.
+    from project_framework.server import MAX_BACKLOG, _Outbox
+
+    async def go():
+        box = _Outbox()
+        for i in range(50):
+            box.put("state", f"s{i}")
+            box.put("lights", f"l{i}")
+        box.put("toast", "t1"); box.put("state", "s-final"); box.put("toast", "t2")
+        assert await box.take() == ["l49", "t1", "s-final", "t2"]
+        for i in range(MAX_BACKLOG + 50):
+            box.put("toast", f"x{i}")
+        out = await box.take()
+        assert len(out) == MAX_BACKLOG and out[-1] == f"x{MAX_BACKLOG + 49}"    # a stuck window loses the oldest, not the newest
+    asyncio.run(go())

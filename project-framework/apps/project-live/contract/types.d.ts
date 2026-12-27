@@ -25,6 +25,8 @@ export interface Commands {
   light_cue_delete: { list: string; cue: string; };
   /** lights */
   light_cue_move: { list: string; cue: string; to: number; };
+  /** lights: Light the fixtures a list's cues leave out (added after the looks were recorded). */
+  light_cues_fill: { list: string; };
   /** lights */
   light_discover: Record<string, never>;
   /** lights */

@@ -150,6 +150,16 @@
       }
     }
   },
+  "light_cues_fill": {
+    "module": "lights",
+    "doc": "Light the fixtures a list's cues leave out (added after the looks were recorded).",
+    "params": {
+      "list": {
+        "type": "string",
+        "required": true
+      }
+    }
+  },
   "light_discover": {
     "module": "lights",
     "doc": "",

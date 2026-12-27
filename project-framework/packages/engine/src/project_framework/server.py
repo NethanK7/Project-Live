@@ -14,6 +14,7 @@ import asyncio
 import hmac
 import json
 import time
+from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -27,6 +28,32 @@ FRAMEWORK_UI = _here / "ui" if (_here / "ui").is_dir() else _here.parents[2] / "
 LOCAL = {"127.0.0.1", "::1", "localhost"}
 
 
+# Snapshots: a newer one replaces any still waiting to be sent, so a busy engine never makes a window
+# fall behind (or lose the latest state). Other messages (toasts, one-off events) all go out in order.
+SNAPSHOTS = ("state", "library", "lights", "live")
+MAX_BACKLOG = 500
+
+
+class _Outbox:
+    """One window's messages waiting to be sent."""
+    def __init__(self):
+        self.items, self.ready = deque(), asyncio.Event()
+
+    def put(self, kind, data):
+        self.items.append((kind, data))
+        if len(self.items) > MAX_BACKLOG:     # a stuck window: forget the oldest, never the newest
+            self.items.popleft()
+        self.ready.set()
+
+    async def take(self):
+        """Everything waiting, with only the newest of each snapshot kind (in its newest position)."""
+        await self.ready.wait()
+        self.ready.clear()
+        items, self.items = list(self.items), deque()
+        last = {k: i for i, (k, _) in enumerate(items) if k in SNAPSHOTS}
+        return [d for i, (k, d) in enumerate(items) if k not in SNAPSHOTS or last[k] == i]
+
+
 class Hub:
     """Fans messages out to every connected window. publish() is thread-safe."""
     def __init__(self):
@@ -34,25 +61,25 @@ class Hub:
 
     def publish(self, msg):
         if self.loop:
-            self.loop.call_soon_threadsafe(self._fanout, json.dumps(msg))
+            self.loop.call_soon_threadsafe(self._fanout, msg.get("type"), json.dumps(msg))
 
-    def _fanout(self, data):
-        for q in self.clients.values():
-            if q.qsize() < 500:               # a stuck window never grows memory forever
-                q.put_nowait(data)
+    def _fanout(self, kind, data):
+        for box in self.clients.values():
+            box.put(kind, data)
 
     async def serve(self, sock, receive):
         """Stream the model's library, state and every change to `sock`; hand each message it sends
         to `receive` (which returns False to close the connection)."""
-        q = asyncio.Queue()
-        self.clients[sock] = q
+        box = _Outbox()
+        self.clients[sock] = box
         if hasattr(self.model, "library_snapshot"):
-            q.put_nowait(json.dumps(self.model.library_snapshot()))
-        q.put_nowait(json.dumps(self.model.snapshot()))
+            box.put("library", json.dumps(self.model.library_snapshot()))
+        box.put("state", json.dumps(self.model.snapshot()))
 
         async def writer():
             while True:
-                await sock.send_text(await q.get())
+                for data in await box.take():
+                    await sock.send_text(data)
 
         w = asyncio.create_task(writer())
         try:
