@@ -88,3 +88,37 @@ def test_new_fixtures_join_the_looks_and_parts_can_be_locked(tmp_path, monkeypat
     assert L.cues_fill(main["id"]) == 0                   # nothing left to fill
     st = clean_stage({"objects": [{"type": "truss", "locked": 1, "hidden": True}, {"type": "riser"}]})
     assert st["objects"][0]["locked"] and st["objects"][0]["hidden"] and not st["objects"][1]["locked"]
+
+
+def test_new_stage_instruments_and_beat_mic_kill_switch(tmp_path, monkeypatch):
+    monkeypatch.setattr(songlib, "SONG_DIR", tmp_path / "songs")
+    monkeypatch.setattr(songlib, "REF_DIR", tmp_path / "refs")
+    monkeypatch.setattr(songlib, "base", lambda: tmp_path)
+    # Every new realistic instrument type survives clean_stage with its colour and sensible dimensions.
+    st = clean_stage({"objects": [
+        {"type": "acoustic", "color": "#c88e52"},
+        {"type": "electric", "color": "#b21828"},
+        {"type": "lespaul", "color": "#b86a1c"},
+        {"type": "bass", "color": "#16396e"},
+        {"type": "bassamp", "color": "#1a1d26"},
+        {"type": "synth", "color": "#16161a"},
+    ]})
+    assert [o["type"] for o in st["objects"]] == ["acoustic", "electric", "lespaul", "bass", "bassamp", "synth"]
+    assert st["objects"][0]["color"] == "#c88e52"
+    assert st["objects"][3]["h"] > st["objects"][1]["h"]    # bass guitar is taller (longer scale) than electric
+
+    # Beat mic kill switch: turning listen off clears active reactivity and ignores subsequent audio blocks.
+    import numpy as np
+    L = Lights(Show())
+    loud = np.sin(np.linspace(0, 40 * np.pi, 1024, dtype=np.float32)) * 0.9
+    assert L.cfg["listen"] is True
+    L.hear(loud, now=1.0)
+    assert L.react.heard == 1.0
+    L.set("listen", False)
+    assert L.cfg["listen"] is False and L.react.heard == 0.0
+    assert all(v == 0.0 for v in L.react.level.values())
+    L.hear(loud, now=2.0)
+    assert L.react.heard == 0.0                              # muted: live mic noise is ignored
+    L.set("listen", True)
+    L.hear(loud, now=3.0)
+    assert L.react.heard == 3.0                              # unmuted: reacts again
