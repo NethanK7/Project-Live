@@ -113,6 +113,15 @@ def create_server(core, hub, ui, pages, title="App", version="", allowed=None):
 
     web = FastAPI(lifespan=lifespan, title=title)
     web.add_middleware(Access, allowed=allowed)
+
+    @web.middleware("http")
+    async def revalidate(request, call_next):
+        # Windows must ask for fresh files after every update: without this, WebKit (the Mac app) keeps
+        # serving old scripts from its cache, and a page whose imports changed never loads. Unchanged
+        # files still come back as a quick 304 thanks to their ETag.
+        response = await call_next(request)
+        response.headers.setdefault("Cache-Control", "no-cache")
+        return response
     web.mount("/framework", StaticFiles(directory=FRAMEWORK_UI), name="framework")
     web.mount("/ui", StaticFiles(directory=ui), name="ui")
 

@@ -119,3 +119,37 @@ def test_dmx_kit_encodes_patches_and_packs():
     fx = [{"id": 1, "profile": "rgb", "universe": 1, "address": 1}, {"id": 2, "profile": "rgb", "universe": 1, "address": 3}]
     assert clashes(fx, P) == [1, 2] and next_address(fx, P, 1, 3) == 6
     assert packets.artnet_packet(0, bytes(512))[:8] == b"Art-Net\0" and len(packets.sacn_packet(1, bytes(3))) == 638
+
+
+def _get(web, path, headers=()):
+    """One GET straight through the ASGI app: (status, headers)."""
+    out = {}
+    async def go():
+        sent = False
+        async def receive():
+            nonlocal sent
+            if not sent:
+                sent = True
+                return {"type": "http.request", "body": b"", "more_body": False}
+            await asyncio.sleep(3600)
+        async def send(m):
+            if m["type"] == "http.response.start":
+                out["status"], out["headers"] = m["status"], {k.decode(): v.decode() for k, v in m["headers"]}
+        scope = {"type": "http", "method": "GET", "path": path, "raw_path": path.encode(), "query_string": b"", "root_path": "",
+                 "headers": [(k.encode(), v.encode()) for k, v in headers], "client": ("127.0.0.1", 1), "server": ("127.0.0.1", 80), "scheme": "http", "http_version": "1.1"}
+        await web(scope, receive, send)
+    asyncio.run(go())
+    return out["status"], out["headers"]
+
+
+def test_windows_always_revalidate_the_ui_files(tmp_path):
+    # A stale cached script (WebKit keeps them) would stop a page loading after an update.
+    from project_framework import Hub, create_server
+    (tmp_path / "index.html").write_text("<p>hi</p>")
+    (tmp_path / "main.js").write_text("export {}")
+    web = create_server(App(Board(), lambda m: None, [Counter]), Hub(), ui=str(tmp_path), pages={"/": "index.html"})
+    for path in ("/", "/ui/main.js", "/framework/core.js"):
+        status, h = _get(web, path)
+        assert status == 200 and h["cache-control"] == "no-cache", path
+    _, h = _get(web, "/ui/main.js")
+    assert _get(web, "/ui/main.js", [("if-none-match", h["etag"])])[0] == 304      # unchanged: still cheap
