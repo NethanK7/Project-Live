@@ -27,7 +27,19 @@ def clean_fixture(f, profiles, fid):
         "address": _num(f.get("address"), 1, 513 - size, 1, int),
         "x": _num(f.get("x"), 0, 1, 0.5), "y": _num(f.get("y"), 0, 1, 0.5),
         "invert_pan": bool(f.get("invert_pan")), "invert_tilt": bool(f.get("invert_tilt")),
+        # where it hangs in 3D (metres) and how it is turned (tilt, yaw in degrees); None = not placed yet
+        "pos": _vec(f.get("pos"), (-60, 0, -60), (60, 30, 60)),
+        "rot": _vec(f.get("rot"), (-180, -360), (180, 360)),
     }
+
+
+def _vec(v, lo, hi):
+    if not isinstance(v, (list, tuple)) or len(v) != len(lo):
+        return None
+    try:
+        return [round(min(b, max(a, float(x))), 3) for x, a, b in zip(v, lo, hi, strict=True)]
+    except (TypeError, ValueError):
+        return None
 
 
 def next_address(fixtures, profiles, universe, size):
