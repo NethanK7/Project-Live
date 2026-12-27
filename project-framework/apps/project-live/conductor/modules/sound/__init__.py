@@ -1,20 +1,26 @@
-"""Sound: audio inputs (microphones, interfaces, demo files) and their level meters.
+"""Sound: audio inputs (microphones, interfaces, audio files) and their level meters.
 
-While nothing is listening or recording, the selected microphone stays open in "monitor" mode so its
-meter moves. The AI module uses the same listener (app.listener) to follow the band.
+The selected microphone stays open (input.py) so its meter moves and the lights hear the band
+(show events "level" and "audio").
 
     devices.py   finding inputs, reading a microphone or an audio file in blocks
+    input.py     AudioInput: the open input, its meter and reconnecting a lost interface
 """
 import asyncio
 import os
 import threading
 
-from project_framework import Module, command, on
+from project_framework import Module, command
 from .devices import list_inputs
+from .input import AudioInput
 
 
 class Sound(Module):
     id, title = "sound", "Sound"
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.audio_in = AudioInput(self.show)
 
     def start(self):
         s = self.show
@@ -29,10 +35,10 @@ class Sound(Module):
             d = next((d for d in s.devices if d["name"] == before.get("name")), None)
             if d:
                 s.input = {**before, "device": d["id"]}
-        self._monitor_soon()
+        threading.Thread(target=self.ensure_monitor, daemon=True).start()
 
     def stop(self):
-        self.app.listener.stop()
+        self.audio_in.stop()
 
     # ---- commands ----
     @command
@@ -49,39 +55,25 @@ class Sound(Module):
 
     @command
     async def devices_refresh(self):
-        self._idle_or_refuse("re-scanning audio devices")
-        await asyncio.to_thread(self.app.listener.stop)
+        await asyncio.to_thread(self.audio_in.stop)
         self.show.devices = await asyncio.to_thread(list_inputs, True)
         self.show.changed()
         await asyncio.to_thread(self.ensure_monitor)
 
     # ---- metering ----
-    @on("idle")
-    def _monitor_soon(self):
-        """Listening or recording ended (or the app started): meter the input again."""
-        threading.Thread(target=self.ensure_monitor, daemon=True).start()
-
     def ensure_monitor(self):
-        """Keep the selected microphone open for its meter. PL_NO_MONITOR=1 turns this off."""
+        """Keep the selected microphone open for its meter and the lights. PL_NO_MONITOR=1 turns this off."""
         if os.environ.get("PL_NO_MONITOR"):
             return
-        s, li = self.show, self.app.listener
-        with li._ctl:
-            if li.mode in ("record", "listen"):
-                return
-            if s.input["source"] != "mic":
-                return li.stop()
-            try:
-                li.start("monitor", "mic", s.input.get("device"), channel=s.input.get("channel"), name=s.input.get("name"))
-            except Exception as e:
-                s.say(f"Could not open the input: {e}", "warn")
-                s.changed()
+        s = self.show
+        if s.input["source"] != "mic":
+            return self.audio_in.stop()
+        try:
+            self.audio_in.start(s.input.get("device"), s.input.get("channel"), s.input.get("name"))
+        except Exception as e:
+            s.say(f"Could not open the input: {e}", "warn")
+            s.changed()
 
     async def _change(self, change):
-        self._idle_or_refuse("changing the input")
         change()
         await asyncio.to_thread(self.ensure_monitor)
-
-    def _idle_or_refuse(self, what):
-        if self.show.audio["mode"] != "idle":
-            raise ValueError(f"Stop recording or listening before {what}")

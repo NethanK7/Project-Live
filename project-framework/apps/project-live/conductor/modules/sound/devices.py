@@ -13,7 +13,8 @@ import time
 
 import numpy as np
 
-from ...recognition.music.features import HOP, SR
+SR = 22050       # every block the app handles is mono float32 at this rate
+HOP = 2048       # samples per block (~93 ms)
 
 
 def list_inputs(refresh=False):
@@ -63,7 +64,7 @@ class MicSource:
         try:
             self._open(sd, SR)
         except Exception:
-            # Device refuses 22.05 kHz: use its own rate, the listener resamples.
+            # Device refuses 22.05 kHz: use its own rate, AudioInput resamples.
             self._open(sd, int(info["default_samplerate"]))
         self.last = time.monotonic()
 
