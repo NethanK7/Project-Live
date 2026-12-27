@@ -1,6 +1,6 @@
 """The smallest Project Framework app: a counter you can change from any window, with a page.
 
-    uv run python project-framework/examples/hello/app.py      then open http://127.0.0.1:8770
+    uv run python examples/hello/app.py      then open http://127.0.0.1:8770
 """
 from pathlib import Path
 

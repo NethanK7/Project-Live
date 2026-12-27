@@ -1,5 +1,0 @@
-# Project Framework: the framework and the apps built on it, as one uv workspace.
-#   project-framework/   the framework package
-#   apps/<name>/         an app built on it (Project Live: apps/project-live)
-[tool.uv.workspace]
-members = ["project-framework", "apps/*"]

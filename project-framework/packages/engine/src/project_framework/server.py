@@ -21,9 +21,9 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-# the window side: inside the package when installed, next to src/ in a source checkout
+# the window side: inside the package when installed, packages/ui in a source checkout
 _here = Path(__file__).resolve().parent
-FRAMEWORK_UI = _here / "ui" if (_here / "ui").is_dir() else _here.parents[1] / "ui"
+FRAMEWORK_UI = _here / "ui" if (_here / "ui").is_dir() else _here.parents[2] / "ui"
 LOCAL = {"127.0.0.1", "::1", "localhost"}
 
 

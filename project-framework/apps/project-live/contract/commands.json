@@ -1,0 +1,1118 @@
+{
+  "ai": {
+    "module": "ai",
+    "doc": "",
+    "params": {
+      "key": {
+        "type": "string",
+        "required": true
+      },
+      "value": {
+        "type": "any",
+        "required": true
+      }
+    }
+  },
+  "audio_stop": {
+    "module": "ai",
+    "doc": "",
+    "params": {}
+  },
+  "black": {
+    "module": "lyrics",
+    "doc": "",
+    "params": {
+      "on": {
+        "type": "any",
+        "required": false,
+        "default": null
+      }
+    }
+  },
+  "clear": {
+    "module": "lyrics",
+    "doc": "",
+    "params": {
+      "layer": {
+        "type": "string",
+        "required": false,
+        "default": "all"
+      }
+    }
+  },
+  "devices_refresh": {
+    "module": "sound",
+    "doc": "",
+    "params": {}
+  },
+  "forget": {
+    "module": "ai",
+    "doc": "",
+    "params": {
+      "song": {
+        "type": "string",
+        "required": true
+      }
+    }
+  },
+  "go": {
+    "module": "lyrics",
+    "doc": "",
+    "params": {
+      "song": {
+        "type": "string",
+        "required": true
+      },
+      "slide": {
+        "type": "number",
+        "required": true
+      }
+    }
+  },
+  "input_add": {
+    "module": "sound",
+    "doc": "",
+    "params": {
+      "path": {
+        "type": "string",
+        "required": true
+      }
+    }
+  },
+  "input_remove": {
+    "module": "sound",
+    "doc": "",
+    "params": {
+      "path": {
+        "type": "string",
+        "required": true
+      }
+    }
+  },
+  "input_select": {
+    "module": "sound",
+    "doc": "",
+    "params": {
+      "source": {
+        "type": "string",
+        "required": true
+      },
+      "device": {
+        "type": "any",
+        "required": false,
+        "default": null
+      },
+      "path": {
+        "type": "any",
+        "required": false,
+        "default": null
+      },
+      "channel": {
+        "type": "any",
+        "required": false,
+        "default": null
+      }
+    }
+  },
+  "light_back": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "list": {
+        "type": "string",
+        "required": true
+      }
+    }
+  },
+  "light_clear": {
+    "module": "lights",
+    "doc": "",
+    "params": {}
+  },
+  "light_cue": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "list": {
+        "type": "string",
+        "required": true
+      },
+      "cue": {
+        "type": "string",
+        "required": true
+      },
+      "fields": {
+        "type": "any",
+        "required": true
+      }
+    }
+  },
+  "light_cue_delete": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "list": {
+        "type": "string",
+        "required": true
+      },
+      "cue": {
+        "type": "string",
+        "required": true
+      }
+    }
+  },
+  "light_cue_move": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "list": {
+        "type": "string",
+        "required": true
+      },
+      "cue": {
+        "type": "string",
+        "required": true
+      },
+      "to": {
+        "type": "number",
+        "required": true
+      }
+    }
+  },
+  "light_discover": {
+    "module": "lights",
+    "doc": "",
+    "params": {}
+  },
+  "light_fixture": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "id": {
+        "type": "number",
+        "required": true
+      },
+      "fields": {
+        "type": "any",
+        "required": true
+      }
+    }
+  },
+  "light_fixtures_delete": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "ids": {
+        "type": "any",
+        "required": true
+      }
+    }
+  },
+  "light_fx": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "fx": {
+        "type": "any",
+        "required": true
+      }
+    }
+  },
+  "light_fx_remove": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "index": {
+        "type": "number",
+        "required": true
+      }
+    }
+  },
+  "light_go": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "list": {
+        "type": "any",
+        "required": false,
+        "default": null
+      },
+      "cue": {
+        "type": "any",
+        "required": false,
+        "default": null
+      }
+    }
+  },
+  "light_group": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "name": {
+        "type": "string",
+        "required": true
+      },
+      "fixtures": {
+        "type": "any",
+        "required": true
+      },
+      "id": {
+        "type": "any",
+        "required": false,
+        "default": null
+      }
+    }
+  },
+  "light_group_delete": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "id": {
+        "type": "string",
+        "required": true
+      }
+    }
+  },
+  "light_launch": {
+    "module": "lights",
+    "doc": "Session view: launch a look on a group (or every group: a scene), on the next bar.",
+    "params": {
+      "group": {
+        "type": "any",
+        "required": false,
+        "default": null
+      },
+      "cue": {
+        "type": "any",
+        "required": false,
+        "default": null
+      }
+    }
+  },
+  "light_list": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "list": {
+        "type": "string",
+        "required": true
+      },
+      "fields": {
+        "type": "any",
+        "required": true
+      }
+    }
+  },
+  "light_list_delete": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "list": {
+        "type": "string",
+        "required": true
+      }
+    }
+  },
+  "light_list_new": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "name": {
+        "type": "string",
+        "required": false,
+        "default": ""
+      }
+    }
+  },
+  "light_look": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "name": {
+        "type": "string",
+        "required": true
+      }
+    }
+  },
+  "light_monitor": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "universe": {
+        "type": "any",
+        "required": false,
+        "default": null
+      }
+    }
+  },
+  "light_output": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "universe": {
+        "type": "number",
+        "required": true
+      },
+      "output": {
+        "type": "any",
+        "required": true
+      }
+    }
+  },
+  "light_output_delete": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "universe": {
+        "type": "number",
+        "required": true
+      }
+    }
+  },
+  "light_patch": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "profile": {
+        "type": "string",
+        "required": true
+      },
+      "count": {
+        "type": "number",
+        "required": false,
+        "default": 1
+      },
+      "universe": {
+        "type": "number",
+        "required": false,
+        "default": 1
+      },
+      "address": {
+        "type": "any",
+        "required": false,
+        "default": null
+      },
+      "name": {
+        "type": "any",
+        "required": false,
+        "default": null
+      }
+    }
+  },
+  "light_profile": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "profile": {
+        "type": "any",
+        "required": true
+      }
+    }
+  },
+  "light_profile_delete": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "id": {
+        "type": "string",
+        "required": true
+      }
+    }
+  },
+  "light_prog": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "fixtures": {
+        "type": "any",
+        "required": true
+      },
+      "values": {
+        "type": "any",
+        "required": true
+      }
+    }
+  },
+  "light_record": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "list": {
+        "type": "string",
+        "required": true
+      },
+      "name": {
+        "type": "any",
+        "required": false,
+        "default": null
+      },
+      "cue": {
+        "type": "any",
+        "required": false,
+        "default": null
+      }
+    }
+  },
+  "light_release": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "list": {
+        "type": "string",
+        "required": true
+      }
+    }
+  },
+  "light_seq": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "fields": {
+        "type": "any",
+        "required": true
+      }
+    }
+  },
+  "light_set": {
+    "module": "lights",
+    "doc": "master, reactive, fade, follow, blackout, flash, map, song_map, react, eq, quantize",
+    "params": {
+      "key": {
+        "type": "string",
+        "required": true
+      },
+      "value": {
+        "type": "any",
+        "required": false,
+        "default": null
+      }
+    }
+  },
+  "light_step": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "track": {
+        "type": "number",
+        "required": true
+      },
+      "step": {
+        "type": "number",
+        "required": true
+      },
+      "on": {
+        "type": "boolean",
+        "required": true
+      }
+    }
+  },
+  "light_tap": {
+    "module": "lights",
+    "doc": "",
+    "params": {}
+  },
+  "light_tempo": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "source": {
+        "type": "any",
+        "required": false,
+        "default": null
+      },
+      "bpm": {
+        "type": "any",
+        "required": false,
+        "default": null
+      }
+    }
+  },
+  "light_tl_analyse": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "song": {
+        "type": "string",
+        "required": true
+      }
+    }
+  },
+  "light_tl_audio": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "song": {
+        "type": "string",
+        "required": true
+      },
+      "path": {
+        "type": "string",
+        "required": true
+      }
+    }
+  },
+  "light_tl_clip": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "song": {
+        "type": "string",
+        "required": true
+      },
+      "lane": {
+        "type": "string",
+        "required": true
+      },
+      "clip": {
+        "type": "any",
+        "required": true
+      }
+    }
+  },
+  "light_tl_clip_delete": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "song": {
+        "type": "string",
+        "required": true
+      },
+      "lane": {
+        "type": "string",
+        "required": true
+      },
+      "clip": {
+        "type": "string",
+        "required": true
+      }
+    }
+  },
+  "light_tl_delete": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "song": {
+        "type": "string",
+        "required": true
+      }
+    }
+  },
+  "light_tl_follow": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "on": {
+        "type": "boolean",
+        "required": true
+      }
+    }
+  },
+  "light_tl_generate": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "song": {
+        "type": "string",
+        "required": true
+      },
+      "vibe": {
+        "type": "string",
+        "required": false,
+        "default": ""
+      }
+    }
+  },
+  "light_tl_lane": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "song": {
+        "type": "string",
+        "required": true
+      },
+      "fields": {
+        "type": "any",
+        "required": true
+      },
+      "lane": {
+        "type": "any",
+        "required": false,
+        "default": null
+      }
+    }
+  },
+  "light_tl_lane_delete": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "song": {
+        "type": "string",
+        "required": true
+      },
+      "lane": {
+        "type": "string",
+        "required": true
+      }
+    }
+  },
+  "light_tl_open": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "song": {
+        "type": "any",
+        "required": false,
+        "default": null
+      }
+    }
+  },
+  "light_tl_play": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "song": {
+        "type": "string",
+        "required": true
+      },
+      "at": {
+        "type": "number",
+        "required": false,
+        "default": 0.0
+      },
+      "playing": {
+        "type": "boolean",
+        "required": false,
+        "default": true
+      }
+    }
+  },
+  "light_track": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "track": {
+        "type": "any",
+        "required": true
+      },
+      "index": {
+        "type": "any",
+        "required": false,
+        "default": null
+      }
+    }
+  },
+  "light_track_delete": {
+    "module": "lights",
+    "doc": "",
+    "params": {
+      "index": {
+        "type": "number",
+        "required": true
+      }
+    }
+  },
+  "listen_start": {
+    "module": "ai",
+    "doc": "",
+    "params": {
+      "song": {
+        "type": "any",
+        "required": false,
+        "default": null
+      }
+    }
+  },
+  "media_add": {
+    "module": "media",
+    "doc": "",
+    "params": {
+      "paths": {
+        "type": "any",
+        "required": false,
+        "default": []
+      }
+    }
+  },
+  "media_play": {
+    "module": "media",
+    "doc": "",
+    "params": {
+      "id": {
+        "type": "string",
+        "required": true
+      },
+      "loop": {
+        "type": "any",
+        "required": false,
+        "default": null
+      }
+    }
+  },
+  "media_remove": {
+    "module": "media",
+    "doc": "",
+    "params": {
+      "id": {
+        "type": "string",
+        "required": true
+      }
+    }
+  },
+  "message": {
+    "module": "lyrics",
+    "doc": "",
+    "params": {
+      "on": {
+        "type": "any",
+        "required": false,
+        "default": null
+      },
+      "text": {
+        "type": "any",
+        "required": false,
+        "default": null
+      },
+      "stage": {
+        "type": "boolean",
+        "required": false,
+        "default": false
+      }
+    }
+  },
+  "mode": {
+    "module": "lyrics",
+    "doc": "",
+    "params": {
+      "value": {
+        "type": "string",
+        "required": true
+      }
+    }
+  },
+  "module": {
+    "module": "app",
+    "doc": "",
+    "params": {
+      "id": {
+        "type": "string",
+        "required": true
+      },
+      "on": {
+        "type": "boolean",
+        "required": true
+      }
+    }
+  },
+  "osc": {
+    "module": "remote",
+    "doc": "",
+    "params": {
+      "enabled": {
+        "type": "any",
+        "required": false,
+        "default": null
+      },
+      "port": {
+        "type": "any",
+        "required": false,
+        "default": null
+      }
+    }
+  },
+  "playlist_activate": {
+    "module": "lyrics",
+    "doc": "",
+    "params": {
+      "id": {
+        "type": "string",
+        "required": true
+      }
+    }
+  },
+  "playlist_delete": {
+    "module": "lyrics",
+    "doc": "",
+    "params": {
+      "id": {
+        "type": "string",
+        "required": true
+      }
+    }
+  },
+  "playlist_items": {
+    "module": "lyrics",
+    "doc": "",
+    "params": {
+      "id": {
+        "type": "string",
+        "required": true
+      },
+      "items": {
+        "type": "any",
+        "required": true
+      }
+    }
+  },
+  "playlist_new": {
+    "module": "lyrics",
+    "doc": "",
+    "params": {
+      "name": {
+        "type": "string",
+        "required": false,
+        "default": "New Playlist"
+      }
+    }
+  },
+  "playlist_rename": {
+    "module": "lyrics",
+    "doc": "",
+    "params": {
+      "id": {
+        "type": "string",
+        "required": true
+      },
+      "name": {
+        "type": "string",
+        "required": true
+      }
+    }
+  },
+  "preview": {
+    "module": "lyrics",
+    "doc": "",
+    "params": {
+      "song": {
+        "type": "string",
+        "required": true
+      },
+      "slide": {
+        "type": "number",
+        "required": true
+      }
+    }
+  },
+  "prop": {
+    "module": "lyrics",
+    "doc": "",
+    "params": {
+      "key": {
+        "type": "string",
+        "required": true
+      },
+      "value": {
+        "type": "any",
+        "required": false,
+        "default": null
+      }
+    }
+  },
+  "record_start": {
+    "module": "ai",
+    "doc": "",
+    "params": {
+      "song": {
+        "type": "any",
+        "required": false,
+        "default": null
+      }
+    }
+  },
+  "remote": {
+    "module": "remote",
+    "doc": "",
+    "params": {
+      "enabled": {
+        "type": "any",
+        "required": false,
+        "default": null
+      },
+      "renew_pin": {
+        "type": "boolean",
+        "required": false,
+        "default": false
+      }
+    }
+  },
+  "setlist": {
+    "module": "lyrics",
+    "doc": "",
+    "params": {
+      "songs": {
+        "type": "any",
+        "required": true
+      }
+    }
+  },
+  "song_delete": {
+    "module": "lyrics",
+    "doc": "",
+    "params": {
+      "id": {
+        "type": "string",
+        "required": true
+      }
+    }
+  },
+  "song_import": {
+    "module": "lyrics",
+    "doc": "",
+    "params": {
+      "paths": {
+        "type": "any",
+        "required": false,
+        "default": []
+      }
+    }
+  },
+  "song_save": {
+    "module": "lyrics",
+    "doc": "",
+    "params": {
+      "id": {
+        "type": "any",
+        "required": false,
+        "default": null
+      },
+      "title": {
+        "type": "string",
+        "required": false,
+        "default": ""
+      },
+      "artist": {
+        "type": "string",
+        "required": false,
+        "default": ""
+      },
+      "text": {
+        "type": "string",
+        "required": false,
+        "default": ""
+      },
+      "arrangement": {
+        "type": "any",
+        "required": false,
+        "default": null
+      },
+      "ccli": {
+        "type": "string",
+        "required": false,
+        "default": ""
+      },
+      "key": {
+        "type": "string",
+        "required": false,
+        "default": ""
+      },
+      "bpm": {
+        "type": "string",
+        "required": false,
+        "default": ""
+      }
+    }
+  },
+  "stage": {
+    "module": "lyrics",
+    "doc": "",
+    "params": {
+      "key": {
+        "type": "string",
+        "required": true
+      },
+      "value": {
+        "type": "any",
+        "required": false,
+        "default": null
+      }
+    }
+  },
+  "step": {
+    "module": "lyrics",
+    "doc": "",
+    "params": {
+      "delta": {
+        "type": "number",
+        "required": true
+      }
+    }
+  },
+  "take": {
+    "module": "lyrics",
+    "doc": "",
+    "params": {}
+  },
+  "theme": {
+    "module": "lyrics",
+    "doc": "",
+    "params": {
+      "key": {
+        "type": "string",
+        "required": true
+      },
+      "value": {
+        "type": "any",
+        "required": true
+      }
+    }
+  },
+  "timer": {
+    "module": "lyrics",
+    "doc": "",
+    "params": {
+      "id": {
+        "type": "string",
+        "required": true
+      },
+      "cmd": {
+        "type": "string",
+        "required": true
+      }
+    }
+  },
+  "timer_add": {
+    "module": "lyrics",
+    "doc": "",
+    "params": {
+      "name": {
+        "type": "string",
+        "required": false,
+        "default": "Countdown"
+      },
+      "seconds": {
+        "type": "number",
+        "required": false,
+        "default": 300
+      }
+    }
+  },
+  "timer_delete": {
+    "module": "lyrics",
+    "doc": "",
+    "params": {
+      "id": {
+        "type": "string",
+        "required": true
+      }
+    }
+  },
+  "timer_set": {
+    "module": "lyrics",
+    "doc": "",
+    "params": {
+      "id": {
+        "type": "string",
+        "required": true
+      },
+      "name": {
+        "type": "any",
+        "required": false,
+        "default": null
+      },
+      "seconds": {
+        "type": "any",
+        "required": false,
+        "default": null
+      }
+    }
+  }
+}

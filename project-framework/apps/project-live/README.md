@@ -1,6 +1,6 @@
 # Project Live
 
-*An app built on [Project Framework](../../project-framework/README.md).*
+*An app built on [Project Framework](../../README.md).*
 
 
 Presentation software that follows the band. It works like ProPresenter or vMix: a library, playlists, Preview and Program, layers, themes, media, messages, timers, a stage display and lighting. On top of that it listens to the live audio, works out which song is being played and where the band is in it, and runs the lyric slides and the stage lights by itself. An operator can take over at any moment.
@@ -16,12 +16,12 @@ Needs: [uv](https://docs.astral.sh/uv/), Node 20+, Rust (for the Tauri shell).
 ```bash
 # from the repository root (the Project Framework workspace)
 uv sync --all-packages           # Project Framework + Project Live (Python 3.12+, in .venv)
-cd apps/project-live/desktop && npm install && npm start   # opens Project Live
+cd project-framework/apps/project-live/desktop && npm install && npm start   # opens Project Live
 ```
 
 `npm run build` in `desktop/` makes a standalone `Project Live.app` and `.dmg` in `desktop/src-tauri/target/release/bundle/`. The first launch on a new Mac sets up its own Python engine (about 50 s, needs the internet once); later launches start in under a second. See [desktop/README.md](desktop/README.md).
 
-No desktop shell? In `apps/project-live/`: `uv run python -m conductor`, then open http://127.0.0.1:8765. The audience output is at `/audience` and the stage display at `/stage`.
+No desktop shell? In `project-framework/apps/project-live/`: `uv run python -m conductor`, then open http://127.0.0.1:8765. The audience output is at `/audience` and the stage display at `/stage`.
 
 The library is kept in `~/Documents/Project Live`. Set `PL_LIBRARY` to use another folder.
 
@@ -70,7 +70,8 @@ It covers the web operator window as it was before the pages were added: library
 ## Project layout
 
 ```
-../../project-framework/   Project Framework: the platform this app is built on (its own package)
+../../packages/           Project Framework: the platform this app is built on (its own package)
+contract/    commands.json + types.d.ts: every command and the state shape, generated from the code
 conductor/   the engine (Python): python -m conductor
 ui/          the operator window, the audience and stage outputs, the iPad remote (HTML/CSS/JS)
 desktop/     the Mac app (Tauri): starts the engine and opens the windows
@@ -85,7 +86,7 @@ assets/      logo
 Model, view and controller, with every feature as a **module** on both sides. Optional modules (AI, Lights, Drone pad) can be turned off in Settings › Modules: the engine stops them and refuses their commands, and their pages, buttons and shortcuts disappear.
 
 ```
- Project Framework (../../project-framework/)              the platform, below everything else
+ Project Framework (../../packages/)                        the platform, below everything else
    window   core.js (module registry, state, actions, keys) · kit.js (patch() renderer) · shell.js (top bar,
             page bar, Settings, ⌘K) · app.css (design system) · ws.js            served at /framework/
    engine   Module, @command, @on · App · Events · Model · Hub, create_server · Access, PinGuard
@@ -140,7 +141,7 @@ class Fog(Module):
         if "chorus" in section.lower(): ...
 ```
 
-Add it to `MODULES` in `conductor/modules/__init__.py`, then give the window a `ui/modules/fog/index.js` with the same `id` (the contract is at the top of `project-framework/ui/core.js`) and import it in `ui/main.js`. Its page appears in the page bar, its switch in Settings › Modules, its shortcuts in the shortcuts list and its commands in ⌘K.
+Add it to `MODULES` in `conductor/modules/__init__.py`, then give the window a `ui/modules/fog/index.js` with the same `id` (the contract is at the top of `project-framework/packages/ui/core.js`) and import it in `ui/main.js`. Its page appears in the page bar, its switch in Settings › Modules, its shortcuts in the shortcuts list and its commands in ⌘K.
 
 Events today: `section` (Program moved to a section), `operator` (a person moved the slides), `level` (loudness of each audio block), `idle` (listening or recording ended), `remote` (the remote's PIN or switch changed).
 
@@ -199,7 +200,7 @@ What moved the numbers: fitting the tracker's settings to these recordings with 
 ## Tests
 
 ```bash
-uv run pytest -q tests                     # in apps/project-live/ (the framework's own: project-framework/tests)
+uv run pytest -q tests                     # in apps/project-live/ (the framework's own: ../../packages/engine/tests)
 ```
 
 77 tests cover: song timelines (vibe parsing, section analysis, generation for the rig, playback locked to the band, the hit cap, the patch rolling into the next universe), module routing and turning modules off, tracking accuracy on synthetic performances, teach-then-follow end to end, show state (layers, Take, Assist and Auto, arrangements, playlists, timers, media, import), OSC parsing and UDP, Art-Net and sACN packet layout and sending, lighting fades and music reaction, the lyric tracker (forward flow, echoes, real repeats, song switching), real speech through Whisper, lyric-driven Auto mode end to end, crash restore, input channels, a dropped audio interface reconnecting, the Auto confidence gate, operator clicks moving the AI, the lighting console (DMX encoding per fixture type, patch clashes, cue fades, HTP / LTP merge across lists, programmer and record, follow and beat chases, tap tempo, sequencer, per-universe Art-Net output, old-show upgrade) and its 3-flashes-a-second cap on strobes, sequencer hits and music hits, and session-log labelling and training. The speech tests use the macOS `say` voice and download the Whisper model on the first run.

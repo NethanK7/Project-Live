@@ -1,5 +1,5 @@
 // Project Live operator window: the list of modules. To add a feature, write ui/modules/<name>/index.js
-// (the contract is at the top of project-framework/ui/core.js), import it here, and give the engine a matching
+// (the contract is at the top of packages/ui/core.js), import it here, and give the engine a matching
 // module in conductor/modules/ if it needs one.
 import { app, start } from '/framework/core.js';
 import shell from '/framework/shell.js';

@@ -29,6 +29,7 @@ def bind(fn, kind):
             elif p.default is p.empty:
                 raise ValueError(f"The {kind!r} command needs {p.name!r}")
         return fn(**kw)
+    call.fn = fn                         # kept for the contract (contract.py)
     return call
 
 

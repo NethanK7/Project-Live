@@ -16,25 +16,31 @@ responsive, recoverable and easy to extend. Project Live is built on it.
                          │ kits.dmx    fixture library, patch, DMX encoding, Art-Net/sACN/USB    │
                          │ kits.audio  beats, sections, energy, stems; live hits per instrument  │
                          └──────────────────────────────────────────────────────────────────────┘
- Apps                      Project Live (../apps/project-live)  ·  examples/hello
+ Apps                      Project Live (apps/project-live)  ·  examples/hello
 ```
 
 ## Layout
 
 ```
-pyproject.toml            package "project-framework" (pip install project-framework[audio] for the audio kit)
-src/project_framework/
-  __init__.py             App, Module, command, on, Events, StateModel, Hub, create_server, Access, PinGuard
-  app.py                  command routing, lifecycle, modules on / off
-  module.py               Module + @command / @on
-  events.py               the publish / subscribe bus
-  model.py                StateModel: state, providers, module switches, say, changed
-  server.py               FastAPI + WebSockets around an App; who may connect
-  kits/dmx/               profiles, rig, packets, outputs
-  kits/audio/             analysis, stems, live
-ui/                       core.js, kit.js, shell.js, app.css, ws.js (served at /framework/; shipped inside the package)
-tests/                    the framework alone
-examples/hello/           the smallest app
+pyproject.toml, uv.lock     one uv workspace: the framework and every app (uv sync --all-packages)
+packages/
+  engine/                   the Python package "project-framework" (pip install project-framework[audio] for the audio kit)
+    src/project_framework/
+      __init__.py           App, Module, command, on, Events, StateModel, Hub, create_server, Access, PinGuard
+      app.py                command routing, lifecycle, modules on / off
+      module.py             Module + @command / @on
+      events.py             the publish / subscribe bus
+      model.py              StateModel: state, providers, module switches, say, changed
+      server.py             FastAPI + WebSockets around an App; who may connect
+      contract.py           writes an app's contract (commands.json, types.d.ts) from its code
+      kits/dmx/             profiles, rig, packets, outputs
+      kits/audio/           analysis, stems, live
+    tests/                  the framework alone
+  ui/                       the window side: core.js, kit.js, shell.js, app.css, ws.js
+                            (served at /framework/; shipped inside the engine package)
+apps/                       apps built on the framework (not part of the package you ship)
+  project-live/             Project Live: presentation software that follows the band
+examples/hello/             the smallest app
 ```
 
 ## The idea
@@ -47,7 +53,7 @@ receives the whole state on connect and every change after it, and sends command
 ## Quick start
 
 ```bash
-uv run python project-framework/examples/hello/app.py     # from the workspace root; then open http://127.0.0.1:8770
+uv run python examples/hello/app.py     # from project-framework/; then open http://127.0.0.1:8770
 ```
 
 `examples/hello/app.py` is a whole app in 40 lines:
@@ -115,7 +121,7 @@ start();
 
 A window module is a plain object: `{ id, title, icon, order, page, render(), live(), liveRender,
 actions, slots, keys, palette(), settings, init(), onState() }`. The full contract is at the top of
-`ui/core.js`. Markup is template strings; `patch(el, html)` updates the page in
+`packages/ui/core.js`. Markup is template strings; `patch(el, html)` updates the page in
 place (no flicker, focus and iframes kept). Buttons and fields call module actions with
 `data-act`, `data-change`, `data-input` and `data-enter="module.action"`. Modules add to each other's
 screens through **slots** (`app.slot("name")`), never by importing each other.
@@ -135,7 +141,8 @@ screens through **slots** (`app.slot("name")`), never by importing each other.
 ## Tests
 
 ```bash
-uv run pytest project-framework/tests -q        # the framework alone: no app code is imported
+uv run pytest packages/engine/tests -q          # the framework alone: no app code is imported
+uv run pytest apps/project-live/tests -q        # Project Live
 ```
 
 ## Versioning

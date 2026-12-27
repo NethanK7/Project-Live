@@ -1385,7 +1385,7 @@ wheels = [
 [[package]]
 name = "project-framework"
 version = "0.1.0"
-source = { editable = "project-framework" }
+source = { editable = "packages/engine" }
 dependencies = [
     { name = "fastapi" },
     { name = "uvicorn", extra = ["standard"] },
@@ -1434,7 +1434,7 @@ requires-dist = [
     { name = "librosa", specifier = ">=1.0.0" },
     { name = "matplotlib", specifier = ">=3.11.2" },
     { name = "numpy", specifier = ">=2.5.4" },
-    { name = "project-framework", extras = ["audio"], editable = "project-framework" },
+    { name = "project-framework", extras = ["audio"], editable = "packages/engine" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "rapidfuzz" },
     { name = "scipy", specifier = ">=1.18.1" },
