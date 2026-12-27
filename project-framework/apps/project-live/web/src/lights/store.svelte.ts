@@ -48,8 +48,8 @@ export const ui = $state({
   quality: prefs.get<'high' | 'medium' | 'low'>('lights.quality', 'high'),
   design: null as { kind: 'fixture' | 'object'; id: string | number } | null,     // what is selected in the Stage designer
   gizmo: prefs.get<'select' | 'translate' | 'rotate' | 'scale'>('lights.gizmo', 'translate'),
-  house: prefs.get<number>('lights.house', 0.12),     // house lights in the Show view (0 = a dark room)
-  work: prefs.get<number>('lights.work', 0.6),        // work lights in the Stage designer
+  room: prefs.get<number>('lights.room', 0.35),       // the room's lights: 0 dark (the show alone) .. 1 everything lit up
+  fly: false,                                          // the free camera (WASD + drag to look)
   grid: prefs.get<boolean>('lights.grid', true),
 });
 $effect.root(() => {
@@ -61,8 +61,7 @@ $effect.root(() => {
   $effect(() => prefs.set('lights.camera', ui.camera));
   $effect(() => prefs.set('lights.quality', ui.quality));
   $effect(() => prefs.set('lights.gizmo', ui.gizmo));
-  $effect(() => prefs.set('lights.house', ui.house));
-  $effect(() => prefs.set('lights.work', ui.work));
+  $effect(() => prefs.set('lights.room', ui.room));
   $effect(() => prefs.set('lights.grid', ui.grid));
 });
 
@@ -72,6 +71,20 @@ export const footprint = (f: { profile: string }) => profiles()[f.profile]?.chan
 export const groupName = (id: string | null) => G().groups.find(x => x.id === id)?.name || 'All fixtures';
 
 export function selectFixtures(ids: number[]) { ui.sel = ids; ui.clip = null; ui.stem = null; }
+
+// Turn every light off at once (stage blackout + 3D room lights to 0), and restore the previous room level on toggle back.
+let lastRoom = prefs.get<number>('lights.room', 0.35) || 0.35;
+export const isAllOff = () => Boolean(G().blackout) && ui.room <= 0.001;
+export function toggleAllOff() {
+  if (isAllOff()) {
+    ui.room = lastRoom > 0.001 ? lastRoom : 0.35;
+    send('light_set', { key: 'blackout', value: false });
+  } else {
+    if (ui.room > 0.001) lastRoom = ui.room;
+    ui.room = 0;
+    send('light_set', { key: 'blackout', value: true });
+  }
+}
 
 export function openSong(id: string | null) {
   ui.song = id; ui.clip = null; ui.vibe = '';

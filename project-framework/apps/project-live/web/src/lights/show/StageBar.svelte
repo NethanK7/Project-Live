@@ -2,7 +2,8 @@
 <script lang="ts">
   import { Button, Knob, Pill, Segmented } from '@project-framework/ui';
   import { app } from '/framework/core.js';
-  import { G, live, send, ui } from '../store.svelte';
+  import { G, isAllOff, live, send, toggleAllOff, ui } from '../store.svelte';
+  import RoomLights from './RoomLights.svelte';
 
   const play = $derived(G().tl_play);
   const song = $derived(app.song((play.song as string) || (live.S.live?.song as string))?.title || 'No song');
@@ -16,16 +17,18 @@
     {#if G().blackout}<Pill tone="live">Blackout</Pill>{/if}
   </div>
   <span class="grow"></span>
+  <RoomLights />
+  <Button size="sm" active={ui.fly} title="Free camera: fly anywhere (V)" onclick={() => (ui.fly = !ui.fly)}>✈ Fly</Button>
   <Segmented size="xs" label="Camera" value={ui.camera} onchange={v => (ui.camera = v)}
     options={[['front', 'Front'], ['wide', 'House'], ['foh', 'FOH'], ['side', 'Side'], ['top', 'Top'], ['stage', 'Band']]} />
 </div>
 <div class="pf-bar bottom">
   <Knob size={34} label="Wild" value={G().reactive} reset={0.5} color="var(--purple)" onchange={(v) => send('light_set', { key: 'reactive', value: v })} />
   <Knob size={34} label="Master" value={G().master} reset={1} color="var(--text)" onchange={(v) => send('light_set', { key: 'master', value: v })} />
-  <Knob size={34} label="House" value={ui.house} reset={0.12} color="var(--yellow)" onchange={(v) => (ui.house = v)} />
   <span class="grow"></span>
   <Button size="sm" icon="edit" title="Plan the stage: parts, LED walls, where every fixture hangs" onclick={() => (ui.tab = 'stage')}>Design stage</Button>
   <Segmented size="xs" label="Render quality" value={ui.quality} onchange={v => (ui.quality = v)} options={[['high', 'High'], ['medium', 'Medium'], ['low', 'Low']]} />
+  <Button size="sm" variant={isAllOff() ? 'danger' : 'default'} title="Turn off all lights (stage fixtures and room lights)" onclick={toggleAllOff}>{isAllOff() ? 'Lights on' : 'All off'}</Button>
   <Button size="sm" variant={G().blackout ? 'danger' : 'default'} onclick={() => send('light_set', { key: 'blackout', value: !G().blackout })}>{G().blackout ? 'Blackout on' : 'Blackout'}</Button>
   <Button size="sm" title="Hit every light (at most 3 a second)" onclick={() => send('light_set', { key: 'flash', value: true })}>Flash</Button>
   <button type="button" class="tap" title="Tap on the beat (T)" onclick={() => send('light_tap', {})}>

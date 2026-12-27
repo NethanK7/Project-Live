@@ -95,7 +95,7 @@ type Lamp = { f: Fix; root: THREE.Group; head: THREE.Object3D; body: THREE.Mesh[
 // How each kind of fixture throws light: cone half-angle (rad), beam brightness, real light (cd at full)
 const MODEL: Record<string, { angle: number; beam: number; light: number }> = {
   par: { angle: 0.28, beam: 0.75, light: 380 }, wash: { angle: 0.17, beam: 1.0, light: 520 }, spot: { angle: 0.085, beam: 1.4, light: 600 },
-  beam: { angle: 0.022, beam: 3.2, light: 700 }, bar: { angle: 0.16, beam: 0.55, light: 300 }, fresnel: { angle: 0.4, beam: 0.6, light: 420 },
+  beam: { angle: 0.022, beam: 3.2, light: 160 }, bar: { angle: 0.16, beam: 0.55, light: 300 }, fresnel: { angle: 0.4, beam: 0.6, light: 420 },
   laser: { angle: 0, beam: 2.6, light: 0 }, blinder: { angle: 0, beam: 0, light: 0 }, strobe: { angle: 0, beam: 0, light: 0 }, fx: { angle: 0, beam: 0, light: 0 },
 };
 type Led = { o: StageObj; mesh: THREE.Mesh; canvas: HTMLCanvasElement; small: HTMLCanvasElement; tex: THREE.CanvasTexture; screen: boolean };
@@ -103,7 +103,7 @@ type Led = { o: StageObj; mesh: THREE.Mesh; canvas: HTMLCanvasElement; small: HT
 export class Rig3D {
   renderer: THREE.WebGLRenderer; scene = new THREE.Scene(); camera: THREE.PerspectiveCamera; controls: OrbitControls;
   composer: EffectComposer; bloom: UnrealBloomPass; gizmo: TransformControls;
-  stage: Stage = { preset: 'club', width: 12, depth: 8, deck: 0.6, floor: 'gloss', wall: 'curtain', haze: 0.6, objects: [] };
+  stage: Stage = { preset: 'club', shape: 'end', width: 12, depth: 8, deck: 0.6, floor: 'gloss', wall: 'curtain', haze: 0.6, objects: [] };
   env = new THREE.Group(); rigGroup = new THREE.Group();
   lamps: Lamp[] = []; leds: Led[] = []; things = new Map<string, THREE.Object3D>(); hitboxes: THREE.Object3D[] = [];
   glow = glowTexture(); beamMats: THREE.ShaderMaterial[] = []; reflector: Reflector | null = null;
@@ -160,7 +160,7 @@ export class Rig3D {
     key.intensity = 4.5 * v + 14.0 * sun;
     fill.intensity = 2.0 * v + 5.0 * sun;
     this.renderer.toneMappingExposure = 1.1 + 0.45 * v;
-    this.scene.environmentIntensity = 0.06 + 1.1 * v;              // the scanned room's light comes up with the house lights
+    this.scene.environmentIntensity = v > 0.001 ? 0.06 + 1.1 * v : 0; // 0 = pitch black; scanned room lights up with house lights
     this.applyHouseEnv();
   }
   private applyHouseEnv() {
@@ -366,7 +366,7 @@ export class Rig3D {
       } else if (M.angle > 0) {
         for (const at of lensAt) cone(M.angle, at);
         if (k < MAX_SPOTS) {
-          spot = new THREE.SpotLight(0xffffff, 0, 45, Math.min(1.2, M.angle * 1.15 + (model === 'bar' ? 0.3 : 0)), model === 'beam' ? 0.15 : 0.5, 1.3);
+          spot = new THREE.SpotLight(0xffffff, 0, 45, Math.min(1.2, Math.max(0.07, M.angle * 1.15) + (model === 'bar' ? 0.3 : 0)), 0.5, 1.3);   // a beam's pool is kept a little wider, or it burns a hole
           spot.position.y = beamFrom; head.add(spot);
           const tgt = new THREE.Object3D(); tgt.position.set(0, beamFrom - 1, 0); head.add(tgt); spot.target = tgt;
           if (shadowIds.has(f.id) && this.quality !== 'low') {

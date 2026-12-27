@@ -1,11 +1,11 @@
 <!-- Lights, in Svelte: Show (play), Setup (the guided steps), Console (every detail). -->
 <script lang="ts">
-  import { Pill, Tabs } from '@project-framework/ui';
+  import { Button, Pill, Tabs } from '@project-framework/ui';
   import Console from './Console.svelte';
   import Designer from './design/Designer.svelte';
   import Setup from './setup/Setup.svelte';
   import Show from './show/Show.svelte';
-  import { G, kindOf, live, send, ui } from './store.svelte';
+  import { G, isAllOff, kindOf, live, send, toggleAllOff, ui } from './store.svelte';
   import { hang, PRESETS } from './stage3d/presets';
   import { toPlot } from './stage3d/rig3d';
   let { legacy }: { legacy: { render: () => string; live: () => void } } = $props();
@@ -30,6 +30,7 @@
   {:else}
     <Tabs value={ui.tab} tabs={[['show', 'Show'], ['stage', 'Stage'], ['setup', 'Setup'], ['console', 'Console']]} onchange={v => (ui.tab = v)}>
       {#snippet end()}
+        <Button size="xs" variant={isAllOff() ? 'danger' : 'ghost'} title="Turn off all lights (stage fixtures and room lights)" onclick={toggleAllOff}>{isAllOff() ? 'Lights on' : 'All off'}</Button>
         {#if G().blackout}<Pill tone="live">Blackout</Pill>{/if}
         {#if !live.connected}<Pill tone="warn">Engine offline</Pill>{/if}
         <Pill>{G().fixtures.length} fixtures</Pill><Pill>{Math.round(live.lights.bpm ?? G().bpm)} BPM</Pill>
