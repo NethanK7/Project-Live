@@ -32,8 +32,8 @@ show = core.show
 # else (the operator window, /ws, /api, media) only answers this Mac. Remote clients log in with the
 # PIN from Settings and may only send the show-control commands in REMOTE_CMDS.
 REMOTE_PATHS = {"/remote", "/remote.webmanifest", "/rws", "/ui/logo-mark.png", "/ui/icon.png"}   # the rest: this Mac only
-REMOTE_CMDS = {"take", "step", "go", "preview", "mode", "clear", "black", "prop", "message", "timer",
-               "light_look", "light_go", "light_back", "light_tap", "playlist_activate", "listen_start", "audio_stop"}
+REMOTE_CMDS = {"take", "step", "go", "preview", "clear", "black", "prop", "message", "timer",
+               "light_look", "light_go", "light_back", "light_tap", "playlist_activate"}
 REMOTE_LIGHT_KEYS = {"blackout", "flash", "master"}
 
 
@@ -115,12 +115,11 @@ def api_status():
     s = show.snapshot()
     o = s["output"]
     return {"song": o["title"], "section": o["section"], "slide": o["index"], "text": o["text"],
-            "mode": s["mode"], "audio": s["audio"]["mode"], "look": s["lighting"]["look"]}
+            "look": s["lighting"]["look"]}
 
 
 API = {"next": {"type": "step", "delta": 1}, "prev": {"type": "step", "delta": -1},
-       "take": {"type": "take"}, "black": {"type": "black"},
-       "listen": {"type": "listen_start"}, "stop": {"type": "audio_stop"}}
+       "take": {"type": "take"}, "black": {"type": "black"}}
 
 
 @app.api_route("/api/{action}", methods=["GET", "POST"])
@@ -133,7 +132,7 @@ async def api_action(action: str):
 
 @app.api_route("/api/{group}/{value}", methods=["GET", "POST"])
 async def api_group(group: str, value: str):
-    cmd = {"clear": {"type": "clear", "layer": value}, "mode": {"type": "mode", "value": value},
+    cmd = {"clear": {"type": "clear", "layer": value},
            "look": {"type": "light_look", "name": value}}.get(group)
     if not cmd:
         raise HTTPException(404)

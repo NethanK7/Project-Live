@@ -1,4 +1,4 @@
-"""Conductor: Project Live's App. The show model, the listener and every feature module, put together.
+"""Conductor: Project Live's App. The show model and every feature module, put together.
 
     core = Conductor(publish)    publish(msg) sends a message to every window (thread-safe)
     core.start() / core.stop()   on launch and quit
@@ -9,14 +9,13 @@ from project_framework import App
 from .model import songs as songlib
 from .model.show import Show
 from .modules import MODULES
-from .modules.ai.listener import Listener
 
 
 class Conductor(App):
     def __init__(self, publish):
         show = Show(publish)
         self.session = {}                    # what was running before a crash, read at start
-        super().__init__(show, publish, MODULES, listener=Listener(show))
+        super().__init__(show, publish, MODULES)
         show.providers.append(lambda: {"version": VERSION, "library_path": str(songlib.base())})
 
     def start(self):
