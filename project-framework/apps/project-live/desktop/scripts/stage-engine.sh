@@ -36,6 +36,7 @@ copy() { rsync -a --exclude '__pycache__' --exclude '*.pyc' --exclude '.DS_Store
 cp "$workspace/pyproject.toml" "$workspace/uv.lock" "$out/engine/"
 for d in src pyproject.toml; do copy "$workspace/packages/engine/$d" "$out/engine/packages/engine/"; done
 copy "$workspace/packages/ui" "$out/engine/packages/"
+[ -f "$repo/ui/build/lights.js" ] || { echo "stage-engine: the Svelte pages are not built (npm run web)" >&2; exit 1; }
 for d in conductor ui pyproject.toml; do copy "$repo/$d" "$out/engine/apps/project-live/"; done
 printf '%s\n' "$py" > "$out/engine/python-version"
 # the framework is installed (not linked) into the app's venv: a new hash makes first-launch setup run again

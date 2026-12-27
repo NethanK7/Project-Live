@@ -20,10 +20,7 @@
   #clock, #timer { font-variant-numeric: tabular-nums; font-weight: 800; color: #fff; font-size: 3.4vw; letter-spacing: -.01em; }
   #timer small { font-size: 1.5vw; color: #8e8e93; font-weight: 600; margin-right: .8vw; letter-spacing: 0; }
   #timer.over { color: #ff453a; }
-  #ai { display: flex; align-items: center; gap: .8vw; flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  #ai i { width: 1vw; height: 1vw; border-radius: 50%; background: #48484a; flex: none; }
-  #ai.on i { background: #30d158; box-shadow: 0 0 1vw #30d158; }
-  #ai.wait i { background: #0a84ff; }
+  #sp { flex: 1; }
   #msg { position: fixed; left: 0; right: 0; top: 0; padding: 1.6vw 3vw; background: #ff453a; color: #fff; font-size: 3.4vw; font-weight: 800;
          text-align: center; transform: translateY(-110%); transition: transform .35s; }
   #msg.on { transform: none; animation: flash 1.2s ease-in-out 3; }
@@ -35,7 +32,7 @@
 <header><span class="song" id="title">Project Live</span><span id="section"></span><span id="count"></span></header>
 <div id="now"></div>
 <div id="next"></div>
-<footer><span id="ai"><i></i><span id="aiText">AI idle</span></span><span id="timer"></span><span id="clock"></span></footer>
+<footer><span id="sp"></span><span id="timer"></span><span id="clock"></span></footer>
 <div id="msg"></div>
 <script type="module">
   import { connect } from '/framework/ws.js';
@@ -54,20 +51,9 @@
       $('next').textContent = o.next;
       $('next').classList.toggle('hide', !opts.next);
       $('clock').classList.toggle('hide', !opts.clock);
-      $('ai').classList.toggle('hide', !opts.ai);
       $('msg').textContent = msg.stage_message.on ? msg.stage_message.text : $('msg').textContent;
       $('msg').classList.toggle('on', msg.stage_message.on);
       tick();
-    } else if (msg.type === 'live') {
-      const f = msg.mode === 'listen' && msg.status === 'following';
-      const ly = msg.mode === 'listen' && msg.lyric_song;
-      $('ai').className = (f || ly) ? 'on' : msg.mode === 'listen' ? 'wait' : '';
-      if (!opts.ai) $('ai').classList.add('hide');
-      const keyInfo = msg.mode === 'listen' && msg.live_key ? ` · ${msg.live_key}` : '';
-      const bpmInfo = msg.mode === 'listen' && msg.tempo ? ` · ${msg.tempo} BPM` : '';
-      $('aiText').textContent = msg.mode === 'record' ? 'Recording'
-        : f ? `AI following · ${mmss(msg.pos)}${msg.shift ? ` · key ${msg.shift > 0 ? '+' : ''}${msg.shift}` : ''}${bpmInfo}`
-        : ly ? `AI following the lyrics${keyInfo}${bpmInfo}` : msg.mode === 'listen' ? `AI listening…${keyInfo}${bpmInfo}` : 'AI idle';
     }
   });
   function tick() {

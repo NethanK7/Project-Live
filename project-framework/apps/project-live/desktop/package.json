@@ -5,11 +5,12 @@
   "private": true,
   "description": "Project Live desktop app (Tauri shell around the Python core)",
   "scripts": {
-    "dev": "tauri dev",
-    "start": "tauri dev",
-    "build": "sh scripts/stage-engine.sh && tauri build --config src-tauri/tauri.release.conf.json",
-    "build:debug": "sh scripts/stage-engine.sh && tauri build --debug --config src-tauri/tauri.release.conf.json",
-    "stage-engine": "sh scripts/stage-engine.sh"
+    "dev": "npm run web && tauri dev",
+    "start": "npm run web && tauri dev",
+    "build": "npm run web && sh scripts/stage-engine.sh && tauri build --config src-tauri/tauri.release.conf.json",
+    "build:debug": "npm run web && sh scripts/stage-engine.sh && tauri build --debug --config src-tauri/tauri.release.conf.json",
+    "stage-engine": "sh scripts/stage-engine.sh",
+    "web": "npm --prefix ../../.. install --no-audit --no-fund && npm --prefix ../../.. run build"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.0.0"
