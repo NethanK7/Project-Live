@@ -12,10 +12,12 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { environment, scanned, type Scan } from './assets';
+import { build } from './gear';
 import type { Stage, StageObj } from './presets';
-import { floor as floorSurface, metal, wall as wallSurface } from './textures';
+import { wall as wallSurface } from './textures';
 
-export type Fix = { id: number; name: string; x: number; y: number; kind: string; pos: number[] | null; rot: number[] | null };
+export type Fix = { id: number; name: string; x: number; y: number; kind: string; model: string; pos: number[] | null; rot: number[] | null };
 export type Live = { r: number; g: number; b: number; o: number; pan: number; tilt: number };
 export type Quality = 'high' | 'medium' | 'low';
 export type Picked = { kind: 'fixture' | 'object'; id: string | number } | null;
@@ -24,8 +26,29 @@ export type LedFeed = { colors: [number, number, number][]; beat: number; text: 
 export type Tool = 'select' | 'translate' | 'rotate' | 'scale';
 
 const MAX_SPOTS = 32;        // shortcut: only the first 32 fixtures cast real light (beams still draw); a deferred renderer would lift this
-const MAX_SHADOWS = 6;       // soft shadows are costly: the first movers (then pars) cast them
+const MAX_SHADOWS = 6;
+const TUNGSTEN = new THREE.Color(1, 0.72, 0.42);       // soft shadows are costly: the first movers (then pars) cast them
 const DEG = Math.PI / 180;
+
+/** The deck's outline (in plan; shape y = -z): end stage, thrust, in the round, or a T with a catwalk and a B-stage. */
+export function deckShapes(st: Stage): THREE.Shape[] {
+  const W = st.width / 2, D = st.depth / 2, poly = (pts: [number, number][]) => { const s = new THREE.Shape(); pts.forEach(([x, z], i) => i ? s.lineTo(x, -z) : s.moveTo(x, -z)); s.closePath(); return s; };
+  if (st.shape === 'round') { const s = new THREE.Shape(); s.absarc(0, 0, W, 0, Math.PI * 2, false); return [s]; }
+  if (st.shape === 'thrust') { const t = st.width * 0.22, L = st.depth * 0.75; return [poly([[-W, -D], [W, -D], [W, D], [t, D], [t, D + L], [-t, D + L], [-t, D], [-W, D]])]; }
+  if (st.shape === 'tstage') {
+    const r = 2.6, cz = D + 9.5, b = new THREE.Shape(); b.absarc(0, -cz, r, 0, Math.PI * 2, false);
+    return [poly([[-W, -D], [W, -D], [W, D], [1, D], [1, cz - r + 0.05], [-1, cz - r + 0.05], [-1, D], [-W, D]]), b];
+  }
+  return [poly([[-W, -D], [W, -D], [W, D], [-W, D]])];
+}
+function inside(pts: THREE.Vector2[], x: number, y: number) {
+  let c = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const a = pts[i], b = pts[j];
+    if ((a.y > y) !== (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) c = !c;
+  }
+  return c;
+}
 
 /** Where a fixture hangs when it has not been placed yet: across the top truss, by its plot position. */
 export function defaultPos(f: { x: number; y: number }, st: Stage): [number, number, number] {
@@ -67,8 +90,14 @@ function glowTexture() {
   return t;
 }
 
-type Lamp = { f: Fix; root: THREE.Group; head: THREE.Object3D; body: THREE.Mesh[]; beam?: THREE.Mesh; spot?: THREE.SpotLight; point?: THREE.PointLight;
-  lens: THREE.Sprite; panel?: THREE.Mesh; cur: Live };
+type Lamp = { f: Fix; root: THREE.Group; head: THREE.Object3D; body: THREE.Mesh[]; beams: THREE.Mesh[]; spot?: THREE.SpotLight; point?: THREE.PointLight;
+  lenses: THREE.Sprite[]; panel?: THREE.Mesh; fan?: THREE.Group; power: number; warm: boolean; cur: Live };
+// How each kind of fixture throws light: cone half-angle (rad), beam brightness, real light (cd at full)
+const MODEL: Record<string, { angle: number; beam: number; light: number }> = {
+  par: { angle: 0.28, beam: 0.75, light: 380 }, wash: { angle: 0.17, beam: 1.0, light: 520 }, spot: { angle: 0.085, beam: 1.4, light: 600 },
+  beam: { angle: 0.022, beam: 3.2, light: 700 }, bar: { angle: 0.16, beam: 0.55, light: 300 }, fresnel: { angle: 0.4, beam: 0.6, light: 420 },
+  laser: { angle: 0, beam: 2.6, light: 0 }, blinder: { angle: 0, beam: 0, light: 0 }, strobe: { angle: 0, beam: 0, light: 0 }, fx: { angle: 0, beam: 0, light: 0 },
+};
 type Led = { o: StageObj; mesh: THREE.Mesh; canvas: HTMLCanvasElement; small: HTMLCanvasElement; tex: THREE.CanvasTexture; screen: boolean };
 
 export class Rig3D {
@@ -81,8 +110,10 @@ export class Rig3D {
   raycaster = new THREE.Raycaster(); quality: Quality = 'high'; picked: Picked = null; box: THREE.BoxHelper | null = null;
   camTo: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null; ledClock = 0;
   onMove: (m: Moved) => void = () => {};
-  house = new THREE.Group(); grid: THREE.GridHelper | null = null; media = new Map<string, HTMLVideoElement | HTMLImageElement>();
+  house = new THREE.Group(); houseLevel = 0; grid: THREE.GridHelper | null = null; media = new Map<string, HTMLVideoElement | HTMLImageElement>();
   dragging = false;
+  fly = false; keys = new Set<string>(); yaw = 0; pitch = 0;     // the free camera: WASD to move, drag to look
+  shapes: THREE.Shape[] = []; outline: THREE.Vector2[][] = [];
 
   constructor(public canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -99,16 +130,17 @@ export class Rig3D {
     this.scene.background = new THREE.Color(0x020203);
     this.scene.fog = new THREE.FogExp2(0x020203, 0.022);
     this.scene.add(new THREE.HemisphereLight(0x1c2030, 0x050505, 0.3));
-    // house and work lights: soft, shadowless, so the set can be seen while planning (0 in a show)
-    this.house.add(new THREE.HemisphereLight(0xdfe6ff, 0x26221e, 1));
-    const key = new THREE.DirectionalLight(0xfff1e0, 1); key.position.set(6, 12, 14); this.house.add(key);
-    const fill = new THREE.DirectionalLight(0xdbe4ff, 0.5); fill.position.set(-10, 8, 6); this.house.add(fill);
+    // house and work lights: scaled up to imitate bright sunlight at full (0 = dark live room)
+    this.house.add(new THREE.HemisphereLight(0xfff9ee, 0x6e6050, 1));
+    const key = new THREE.DirectionalLight(0xfff5dc, 1); key.position.set(10, 22, 12); this.house.add(key);
+    const fill = new THREE.DirectionalLight(0xddeeff, 0.5); fill.position.set(-12, 10, 8); this.house.add(fill);
     this.scene.add(this.house); this.setHouse(0);
     this.scene.add(this.env, this.rigGroup);
     this.gizmo = new TransformControls(this.camera, canvas);
     this.gizmo.setTranslationSnap(0.05); this.gizmo.setRotationSnap(5 * DEG); this.gizmo.setSize(0.8);
     this.scene.add(this.gizmo.getHelper());
     this.gizmo.addEventListener('dragging-changed', e => { this.controls.enabled = !e.value; this.dragging = !!e.value; if (!e.value) this.commit(); });
+    environment(this.renderer, this.scene);       // the scanned theatre: ambient light and reflections
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.7, 0.5, 0.62);
@@ -119,9 +151,24 @@ export class Rig3D {
   }
 
   setHouse(v: number) {
+    v = Math.min(1, Math.max(0, v));
+    this.houseLevel = v;
     this.house.visible = v > 0.001;
     const [hemi, key, fill] = this.house.children as [THREE.HemisphereLight, THREE.DirectionalLight, THREE.DirectionalLight];
-    hemi.intensity = 3.2 * v; key.intensity = 4 * v; fill.intensity = 2 * v;     // stage paint is near-black: work lights must be strong
+    const sun = v * v;                                              // gentle low end, blazing sun at full
+    hemi.intensity = 3.2 * v + 7.0 * sun;
+    key.intensity = 4.5 * v + 14.0 * sun;
+    fill.intensity = 2.0 * v + 5.0 * sun;
+    this.renderer.toneMappingExposure = 1.1 + 0.45 * v;
+    this.scene.environmentIntensity = 0.06 + 1.1 * v;              // the scanned room's light comes up with the house lights
+    this.applyHouseEnv();
+  }
+  private applyHouseEnv() {
+    const v = this.houseLevel;
+    const dark = new THREE.Color(0x020203), sky = new THREE.Color(0x7ca7d6);
+    const col = dark.clone().lerp(sky, v * v * 0.72);
+    this.scene.background = col;
+    if (this.scene.fog instanceof THREE.FogExp2) this.scene.fog.color.copy(col);
   }
   setGrid(on: boolean) {
     if (this.grid) { this.scene.remove(this.grid); this.grid.dispose(); this.grid = null; }
@@ -136,9 +183,29 @@ export class Rig3D {
     const r = this.canvas.getBoundingClientRect(), p = new THREE.Vector3();
     this.raycaster.setFromCamera(new THREE.Vector2((clientX - r.left) / r.width * 2 - 1, -(clientY - r.top) / r.height * 2 + 1), this.camera);
     if (!this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -this.stage.deck), p)) return null;
-    const on = Math.abs(p.x) <= this.stage.width / 2 && Math.abs(p.z) <= this.stage.depth / 2;
+    const on = this.onDeck(p.x, p.z);
     if (!on && !this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), p)) return null;
     return [Math.round(p.x * 20) / 20, on ? this.stage.deck : 0, Math.round(p.z * 20) / 20];
+  }
+  onDeck(x: number, z: number) { return this.outline.some(pts => inside(pts, x, -z)); }
+  // ---- the free camera --------------------------------------------------------------------------------
+  setFly(on: boolean) {
+    this.fly = on; this.controls.enabled = !on; this.camTo = null;
+    if (on) { const e = new THREE.Euler().setFromQuaternion(this.camera.quaternion, 'YXZ'); this.yaw = e.y; this.pitch = e.x; }
+    else this.controls.target.copy(this.camera.position).add(new THREE.Vector3(0, 0, -6).applyQuaternion(this.camera.quaternion));
+  }
+  look(dx: number, dy: number) {
+    this.yaw -= dx * 0.0032; this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch - dy * 0.0032));
+    this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+  }
+  private flyStep(dt: number) {
+    const k = this.keys, v = (k.has('shift') ? 14 : 4.5) * dt, f = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion), r = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
+    const m = new THREE.Vector3();
+    if (k.has('w') || k.has('arrowup')) m.add(f); if (k.has('s') || k.has('arrowdown')) m.sub(f);
+    if (k.has('d') || k.has('arrowright')) m.add(r); if (k.has('a') || k.has('arrowleft')) m.sub(r);
+    if (k.has('e') || k.has(' ')) m.y += 1; if (k.has('q') || k.has('c')) m.y -= 1;
+    if (m.lengthSq()) this.camera.position.addScaledVector(m.normalize(), v);
+    this.camera.position.y = Math.max(0.3, this.camera.position.y);
   }
   focus(p: Picked) {
     const r = this.root(p);
@@ -166,29 +233,35 @@ export class Rig3D {
     this.hitboxes = this.hitboxes.filter(h => h.userData.kind === 'fixture');
     const E = this.env, W = st.width, D = st.depth, H = st.deck, high = this.quality === 'high', shadows = this.quality !== 'low';
     this.scene.fog = new THREE.FogExp2(0x020203, 0.012 + st.haze * 0.02);
-    // the venue floor and the walls around
-    const ground = floorSurface('concrete', 18);
-    const venue = new THREE.Mesh(new THREE.PlaneGeometry(140, 140), new THREE.MeshStandardMaterial({ ...ground, color: 0x3a3a3e, roughness: 0.9 }));
+    this.applyHouseEnv();
+    // the venue floor (scanned concrete)
+    const venue = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), new THREE.MeshStandardMaterial({ ...scanned('concrete', 40), color: 0x8a8a8e, roughness: 1 }));
     venue.rotation.x = -Math.PI / 2; venue.receiveShadow = shadows; E.add(venue);
-    // the deck: sides, and a top that is partly see-through over a mirror (a lacquered stage floor)
-    const deckSides = new THREE.Mesh(new THREE.BoxGeometry(W, Math.max(0.01, H), D), new THREE.MeshStandardMaterial({ color: 0x0d0d10, roughness: 0.6, metalness: 0.2 }));
-    deckSides.position.set(0, H / 2, 0); deckSides.receiveShadow = shadows; deckSides.castShadow = shadows; E.add(deckSides);
-    const s = floorSurface(st.floor, Math.max(2, Math.round(W / 3)));
-    const gloss = { gloss: 0.62, black: 0.82, wood: 0.86, concrete: 0.95 }[st.floor] ?? 0.85;
-    const top = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ ...s, roughness: 1, metalness: 0.05,
-      transparent: high, opacity: high ? gloss : 1, normalScale: new THREE.Vector2(0.6, 0.6) }));
-    top.rotation.x = -Math.PI / 2; top.position.y = H + 0.004; top.receiveShadow = shadows; E.add(top);
+    // the deck in its shape: sides, a scanned top that is partly see-through over a mirror (a lacquered floor)
+    this.shapes = deckShapes(st); this.outline = this.shapes.map(sh => sh.getPoints(64));
+    const flat = (g: THREE.BufferGeometry, y: number) => { g.rotateX(-Math.PI / 2); g.translate(0, y, 0); return g; };
+    const sides = new THREE.Mesh(flat(new THREE.ExtrudeGeometry(this.shapes, { depth: Math.max(0.01, H), bevelEnabled: false, curveSegments: 48 }), 0),
+      new THREE.MeshStandardMaterial({ ...scanned('blackdeck', 0.5), color: 0x1a1a1c, roughness: 0.8 }));
+    sides.receiveShadow = shadows; sides.castShadow = shadows; E.add(sides);
+    const SCAN: Record<string, Scan> = { wood: 'wood', concrete: 'concrete', rubber: 'rubber', black: 'blackdeck', blackdeck: 'blackdeck', gloss: 'blackdeck' };
+    const scan = scanned(SCAN[st.floor] ?? 'blackdeck', st.floor === 'wood' ? 0.4 : 0.33);
+    const gloss = { gloss: 0.55, black: 0.8, blackdeck: 0.8, wood: 0.86, concrete: 0.94, rubber: 0.97 }[st.floor] ?? 0.85;
+    const top = new THREE.Mesh(flat(new THREE.ShapeGeometry(this.shapes, 48), H + 0.004), new THREE.MeshStandardMaterial({ ...scan,
+      color: st.floor === 'gloss' ? 0x555558 : 0xffffff, roughness: st.floor === 'gloss' ? 0.35 : 1, metalness: 0.02, transparent: high, opacity: high ? gloss : 1 }));
+    top.receiveShadow = shadows; E.add(top);
     if (high) {
-      this.reflector = new Reflector(new THREE.PlaneGeometry(W, D), { clipBias: 0.003, textureWidth: 1024, textureHeight: 1024, color: 0x8a8a8a });
-      this.reflector.rotation.x = -Math.PI / 2; this.reflector.position.y = H + 0.001; E.add(this.reflector);
+      this.reflector = new Reflector(flat(new THREE.ShapeGeometry(this.shapes, 48), 0), { clipBias: 0.003, textureWidth: 1024, textureHeight: 1024, color: 0x8a8a8a });
+      this.reflector.position.y = H + 0.001; E.add(this.reflector);
     }
-    const lip = new THREE.Mesh(new THREE.BoxGeometry(W, 0.03, 0.03), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x666666 }));
-    lip.position.set(0, H + 0.015, D / 2); E.add(lip);
+    for (const pts of this.outline) {             // white edge tape around the deck, as on a real stage
+      const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts.map(q => new THREE.Vector3(q.x, H + 0.008, -q.y))), new THREE.LineBasicMaterial({ color: 0xd8d8d8 }));
+      E.add(line);
+    }
     // the back wall
     if (st.wall === 'led') this.ledPanel({ id: '_wall', type: 'led', name: 'Back wall', x: 0, y: H, z: -D / 2 - 0.4, w: W + 4, h: 8, d: 0.2, ry: 0, content: 'look' }, E);
     else {
-      const ws = wallSurface(st.wall, st.wall === 'brick' ? 6 : 4);
-      const back = new THREE.Mesh(new THREE.PlaneGeometry(W + 16, 18), new THREE.MeshStandardMaterial({ ...ws, roughness: 1, normalScale: new THREE.Vector2(1.5, 1.5) }));
+      const ws = st.wall === 'brick' ? scanned('brick', (W + 16) / 3, 6) : st.wall === 'plaster' ? scanned('plaster', (W + 16) / 3, 6) : wallSurface(st.wall, 4);
+      const back = new THREE.Mesh(new THREE.PlaneGeometry(W + 16, 18), new THREE.MeshStandardMaterial({ ...ws, color: st.wall === 'brick' ? 0x8a8a8a : 0xffffff, roughness: 1 }));
       back.position.set(0, 9, -D / 2 - 0.6); back.receiveShadow = shadows; E.add(back);
     }
     for (const o of st.objects) this.addThing(o);
@@ -196,94 +269,15 @@ export class Rig3D {
   }
 
   addThing(o: StageObj) {
-    const shadows = this.quality !== 'low', tint = (d: number) => new THREE.Color(o.color || d);
+    const shadows = this.quality !== 'low';
     const g = new THREE.Group(); g.position.set(o.x, o.y, o.z); g.rotation.y = o.ry * DEG; g.userData = { kind: 'object', id: o.id };
-    if (o.type === 'truss') g.add(this.truss(o.w, o.color));
-    else if (o.type === 'tower') { const t = this.truss(o.h, o.color); t.rotation.z = Math.PI / 2; t.position.y = o.h / 2; g.add(t);
-      const base = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.04, 0.8), new THREE.MeshStandardMaterial({ color: tint(0x222226), metalness: 0.6, roughness: 0.5 })); base.position.y = 0.02; g.add(base); }
-    else if (o.type === 'ring') g.add(this.ring(o.w / 2, o.color));
-    else if (o.type === 'steps') {
-      const n = Math.max(2, Math.round(o.h / 0.18)), mat = new THREE.MeshStandardMaterial({ ...floorSurface('black', 1), color: tint(0x1a1a1e), roughness: 0.7 });
-      for (let i = 0; i < n; i++) {                     // the low step faces the audience (+z)
-        const h = o.h * (i + 1) / n, m = new THREE.Mesh(new THREE.BoxGeometry(o.w, h, o.d / n), mat);
-        m.position.set(0, h / 2, o.d / 2 - o.d / n * (i + 0.5)); m.castShadow = m.receiveShadow = shadows; g.add(m);
-      }
-    } else if (o.type === 'column') {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(o.w / 2, o.w / 2, o.h, 32), new THREE.MeshStandardMaterial({ ...wallSurface('brick', 1), color: tint(0xb0aaa0), roughness: 0.8 }));
-      m.position.y = o.h / 2; m.castShadow = m.receiveShadow = shadows; g.add(m);
-    } else if (o.type === 'flat') {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(o.w, o.h, o.d), new THREE.MeshStandardMaterial({ ...wallSurface('black', 2), color: tint(0x2a2a30), roughness: 0.9 }));
-      m.position.y = o.h / 2; m.castShadow = m.receiveShadow = shadows; g.add(m);
-    } else if (o.type === 'keys') {
-      const black = new THREE.MeshStandardMaterial({ color: 0x111114, roughness: 0.5 }), stand = new THREE.Mesh(new THREE.BoxGeometry(o.w * 0.9, 0.04, 0.05), black);
-      stand.position.y = o.h * 0.85; g.add(stand);
-      for (const x of [-0.4, 0.4]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.03, o.h * 0.85, 0.5), black); leg.position.set(x * o.w, o.h * 0.42, 0); leg.rotation.x = 0.0; g.add(leg); }
-      const kb = new THREE.Mesh(new THREE.BoxGeometry(o.w, 0.1, 0.35), new THREE.MeshStandardMaterial({ color: tint(0x1d1d22), roughness: 0.35, metalness: 0.3 })); kb.position.y = o.h * 0.9; kb.castShadow = shadows; g.add(kb);
-      const keys = new THREE.Mesh(new THREE.BoxGeometry(o.w * 0.92, 0.012, 0.14), new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.4 })); keys.position.set(0, o.h * 0.9 + 0.056, 0.08); g.add(keys);
-    }
-    else if (o.type === 'led' || o.type === 'screen') { this.ledPanel(o, g, true); }
-    else if (o.type === 'riser') {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(o.w, o.h, o.d), new THREE.MeshStandardMaterial({ ...floorSurface('black', 2), color: tint(0xffffff), roughness: 0.8 }));
-      m.position.y = o.h / 2; m.castShadow = m.receiveShadow = shadows; g.add(m);
-    } else if (o.type === 'drums') g.add(this.drums(o, shadows));
-    else if (o.type === 'person') g.add(this.person(o.h, shadows));
-    else if (o.type === 'speaker') {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(o.w, o.h, o.d), new THREE.MeshStandardMaterial({ color: tint(0x111113), roughness: 0.85 }));
-      m.position.y = o.h / 2; m.castShadow = m.receiveShadow = shadows; g.add(m);
-      const grill = new THREE.Mesh(new THREE.PlaneGeometry(o.w * 0.86, o.h * 0.9), new THREE.MeshStandardMaterial({ ...wallSurface('black', 6), color: 0x222226, roughness: 1 }));
-      grill.position.set(0, o.h / 2, o.d / 2 + 0.002); g.add(grill);
-    }
+    if (o.type === 'led' || o.type === 'screen') this.ledPanel(o, g, true);
+    else { const m = build(o, shadows); if (m) g.add(m); }
     const hit = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.3, o.w), Math.max(0.3, o.h), Math.max(0.3, o.d)), new THREE.MeshBasicMaterial({ visible: false }));
     hit.position.y = o.type === 'truss' || o.type === 'ring' ? 0 : o.h / 2; hit.userData = { kind: 'object', id: o.id }; g.add(hit); this.hitboxes.push(hit);
     this.env.add(g); this.things.set(o.id, g);
   }
 
-  truss(len: number, color?: string | null) {
-    const g = new THREE.Group(), h = 0.15, m = metal(), steel = new THREE.MeshStandardMaterial({ ...m, color: new THREE.Color(color || 0xb8bcc4), metalness: 0.95, roughness: 0.6 });
-    for (const [y, z] of [[h, h], [h, -h], [-h, h], [-h, -h]]) {
-      const c = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, len, 8), steel);
-      c.rotation.z = Math.PI / 2; c.position.set(0, y, z); g.add(c);
-    }
-    const pts: number[] = [];
-    for (let x = -len / 2, k = 0; x < len / 2 - 0.3; x += 0.3, k++)
-      for (const [a, b] of [[[h, h], [-h, h]], [[h, -h], [-h, -h]], [[h, h], [h, -h]], [[-h, h], [-h, -h]]]) {
-        const s = k % 2 ? 1 : 0;
-        pts.push(x + 0.3 * s, a[0], a[1], x + 0.3 * (1 - s), b[0], b[1]);
-      }
-    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    g.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: new THREE.Color(color || 0x8a8d94) })));
-    return g;
-  }
-  ring(r: number, color?: string | null) {
-    const g = new THREE.Group(), steel = new THREE.MeshStandardMaterial({ ...metal(), color: new THREE.Color(color || 0xb8bcc4), metalness: 0.95, roughness: 0.6 });
-    for (const [y, dr] of [[0.15, 0.15], [0.15, -0.15], [-0.15, 0.15], [-0.15, -0.15]]) {
-      const t = new THREE.Mesh(new THREE.TorusGeometry(r + dr, 0.024, 6, 96), steel); t.rotation.x = Math.PI / 2; t.position.y = y; g.add(t);
-    }
-    const pts: number[] = [], n = Math.round(r * 2 * Math.PI / 0.3);
-    for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, b = (i + 1) / n * Math.PI * 2;
-      for (const dr of [0.15, -0.15]) pts.push(Math.cos(a) * (r + dr), 0.15, Math.sin(a) * (r + dr), Math.cos(b) * (r + dr), -0.15, Math.sin(b) * (r + dr)); }
-    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    g.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: new THREE.Color(color || 0x8a8d94) })));
-    return g;
-  }
-  drums(o: StageObj, shadows: boolean) {
-    const g = new THREE.Group(), shell = new THREE.MeshStandardMaterial({ color: 0x5a0f14, roughness: 0.25, metalness: 0.3 }), chrome = new THREE.MeshStandardMaterial({ color: 0xcccccc, metalness: 1, roughness: 0.2 });
-    const drum = (r: number, h: number, x: number, y: number, z: number, tilt = 0, mat = shell) => {
-      const d = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 28), mat); d.position.set(x, y, z); d.rotation.x = tilt; d.castShadow = shadows; g.add(d);
-    };
-    drum(0.3, 0.45, 0, 0.32, 0, Math.PI / 2); drum(0.18, 0.16, -0.4, 0.68, 0.15); drum(0.2, 0.18, 0.42, 0.62, 0.1); drum(0.22, 0.4, 0.6, 0.3, 0.45);
-    drum(0.28, 0.012, 0.8, 1.05, -0.1, 0.2, chrome); drum(0.24, 0.012, -0.75, 1.0, -0.15, -0.2, chrome); drum(0.17, 0.012, -0.6, 0.85, 0.4, 0, chrome);
-    g.scale.setScalar(o.w / 1.6);
-    return g;
-  }
-  person(h: number, shadows: boolean) {
-    const g = new THREE.Group(), skin = new THREE.MeshStandardMaterial({ color: 0x24242a, roughness: 0.7 });
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, h - 0.62, 6, 14), skin); body.position.y = h / 2 - 0.05; body.castShadow = shadows; g.add(body);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 18, 14), skin); head.position.y = h + 0.02; head.castShadow = shadows; g.add(head);
-    const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, h * 0.85, 6), new THREE.MeshStandardMaterial({ color: 0x888888, metalness: 1, roughness: 0.3 }));
-    stand.position.set(0, h * 0.42, 0.42); g.add(stand);
-    return g;
-  }
   ledPanel(o: StageObj, parent: THREE.Object3D, local = false) {
     const screen = o.type === 'screen';
     const small = document.createElement('canvas'); small.width = Math.max(16, Math.round(o.w * (screen ? 64 : 16))); small.height = Math.max(9, Math.round(o.h * (screen ? 64 : 16)));
@@ -312,51 +306,80 @@ export class Rig3D {
       root.userData = { kind: 'fixture', id: f.id };
       const clamp = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.18, 0.1), dark); clamp.position.y = 0.26; root.add(clamp);
       const head = new THREE.Group(); root.add(head);
-      const body: THREE.Mesh[] = [], mat = dark.clone();
-      let angle = 0.28, lensY = -0.2;
-      if (f.kind === 'mover') {
-        const base = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.32), mat); base.position.y = 0.1; root.add(base); body.push(base);
-        const yoke = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.34, 0.07), mat); yoke.position.set(0, -0.12, 0); head.add(yoke);
-        const can = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.13, 0.42, 24), mat); can.position.y = -0.25; head.add(can); body.push(can);
-        angle = 0.1; lensY = -0.47;
-      } else if (f.kind === 'strobe') {
-        const box = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.18, 0.14), mat); box.position.y = -0.04; head.add(box); body.push(box);
-        head.rotation.x = 0.9;
-      } else {
-        const can = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.12, 0.3, 24), mat); can.position.y = -0.05; head.add(can); body.push(can);
-        if (!f.rot) head.rotation.x = f.y > 0.5 ? 0.3 : -0.3;                // unplaced pars lean toward the band (front) or the crowd (back)
-        lensY = -0.21;
-        if (f.kind === 'dimmer') angle = 0.35;
-        if (f.kind === 'fx') angle = 0;
+      const body: THREE.Mesh[] = [], mat = dark.clone(), model = MODEL[f.model] ? f.model : f.kind === 'mover' ? 'wash' : 'par', M = MODEL[model];
+      const part = (g: THREE.BufferGeometry, at: [number, number, number], on: THREE.Object3D = head, keep = true) => { const m = new THREE.Mesh(g, mat); m.position.set(...at); on.add(m); if (keep) body.push(m); return m; };
+      const lensAt: [number, number, number][] = [];
+      let lensSize = 0.6, beamFrom = -0.2;
+      if (model === 'wash' || model === 'spot' || model === 'beam') {               // moving heads: base, yoke, head
+        part(new THREE.BoxGeometry(0.42, 0.16, 0.32), [0, 0.1, 0], root);
+        part(new THREE.BoxGeometry(0.4, 0.06, 0.12), [0, 0.03, 0]); part(new THREE.BoxGeometry(0.04, 0.34, 0.1), [-0.19, -0.12, 0]); part(new THREE.BoxGeometry(0.04, 0.34, 0.1), [0.19, -0.12, 0]);
+        if (model === 'wash') { part(new THREE.CylinderGeometry(0.16, 0.13, 0.36, 28), [0, -0.24, 0]); beamFrom = -0.43; lensSize = 0.55; }
+        if (model === 'spot') { part(new THREE.CylinderGeometry(0.12, 0.1, 0.52, 24), [0, -0.3, 0]); beamFrom = -0.57; lensSize = 0.4; }
+        if (model === 'beam') { part(new THREE.CylinderGeometry(0.1, 0.07, 0.4, 24), [0, -0.24, 0]); beamFrom = -0.45; lensSize = 0.3; }
+        lensAt.push([0, beamFrom, 0]);
+      } else if (model === 'bar') {                                                // an LED batten: 8 cells in a row
+        part(new THREE.BoxGeometry(1.0, 0.08, 0.1), [0, -0.04, 0]);
+        for (let c = 0; c < 8; c++) lensAt.push([-0.4375 + c * 0.125, -0.085, 0]);
+        lensSize = 0.18; beamFrom = -0.09;
+      } else if (model === 'blinder') {                                            // two big tungsten cells
+        part(new THREE.BoxGeometry(0.56, 0.3, 0.16), [0, -0.12, 0]);
+        lensAt.push([-0.13, -0.12, 0.085], [0.13, -0.12, 0.085]); lensSize = 0.7;
+        if (!f.rot) head.rotation.x = 1.1;
+      } else if (model === 'strobe') {
+        part(new THREE.BoxGeometry(0.6, 0.18, 0.14), [0, -0.04, 0]); head.rotation.x = 0.9; lensSize = 1.1; lensAt.push([0, -0.04, 0.08]);
+      } else if (model === 'fresnel') {                                            // a theatre lantern with barn doors
+        part(new THREE.BoxGeometry(0.26, 0.26, 0.34), [0, -0.12, 0]);
+        for (const [x, z, ry] of [[0.15, 0, 0], [-0.15, 0, 0]] as const) { const d = part(new THREE.BoxGeometry(0.01, 0.2, 0.18), [x, -0.36, z]); d.rotation.z = Math.sign(x) * 0.35 + ry; }
+        if (!f.rot) head.rotation.x = f.y > 0.5 ? 0.45 : -0.45;
+        beamFrom = -0.3; lensAt.push([0, beamFrom, 0]); lensSize = 0.65;
+      } else if (model === 'laser') {
+        part(new THREE.BoxGeometry(0.24, 0.12, 0.3), [0, -0.06, 0]); lensAt.push([0, -0.12, 0.12]); lensSize = 0.25;
+        if (!f.rot) head.rotation.x = 1.35;                                         // lasers fire out over the crowd
+      } else if (model === 'fx') {
+        part(new THREE.BoxGeometry(0.5, 0.25, 0.3), [0, -0.12, 0]);
+      } else {                                                                     // a par can
+        part(new THREE.CylinderGeometry(0.14, 0.12, 0.3, 24), [0, -0.05, 0]);
+        if (!f.rot) head.rotation.x = f.y > 0.5 ? 0.3 : -0.3;
+        beamFrom = -0.21; lensAt.push([0, beamFrom, 0]);
       }
-      for (const b of body) b.castShadow = false;
-      const lens = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glow, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
-      lens.scale.setScalar(f.kind === 'strobe' ? 1.1 : f.kind === 'mover' ? 0.5 : 0.6); lens.position.y = lensY; head.add(lens);
-      let beam, spot, point, panel;
-      if (f.kind === 'strobe') {
-        panel = new THREE.Mesh(new THREE.PlaneGeometry(0.54, 0.12), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }));
-        panel.position.set(0, -0.04, 0.071); head.add(panel);
-        point = new THREE.PointLight(0xffffff, 0, 18, 1.6); point.position.set(0, -0.1, 0.5); head.add(point);
-      } else if (angle > 0) {
+      const lenses = lensAt.map(at => {
+        const l = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glow, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
+        l.scale.setScalar(lensSize); l.position.set(...at); head.add(l); return l;
+      });
+      const beams: THREE.Mesh[] = []; let spot, point, panel, fan;
+      const cone = (angle: number, at: [number, number, number], into: THREE.Object3D = head) => {
         const m = new THREE.ShaderMaterial({ uniforms: { color: { value: new THREE.Color() }, intensity: { value: 0 }, time: { value: 0 }, haze: { value: 1 } },
           vertexShader: beamVert, fragmentShader: beamFrag, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
         this.beamMats.push(m);
-        const geo = new THREE.CylinderGeometry(0.008, Math.tan(angle), 1, 40, 1, true); geo.translate(0, -0.5, 0);
-        beam = new THREE.Mesh(geo, m); beam.position.y = lensY; beam.frustumCulled = false; head.add(beam);
+        const geo = new THREE.CylinderGeometry(0.004, Math.tan(angle), 1, 40, 1, true); geo.translate(0, -0.5, 0);
+        const b = new THREE.Mesh(geo, m); b.position.set(...at); b.frustumCulled = false; into.add(b); beams.push(b); return b;
+      };
+      if (model === 'strobe') {
+        panel = new THREE.Mesh(new THREE.PlaneGeometry(0.54, 0.12), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }));
+        panel.position.set(0, -0.04, 0.071); head.add(panel);
+        point = new THREE.PointLight(0xffffff, 0, 18, 1.6); point.position.set(0, -0.1, 0.5); head.add(point);
+      } else if (model === 'blinder') {
+        point = new THREE.PointLight(0xffb060, 0, 22, 1.5); point.position.set(0, -0.12, 0.6); head.add(point);
+      } else if (model === 'laser') {
+        fan = new THREE.Group(); fan.position.set(0, -0.12, 0.15); head.add(fan);
+        for (let b = 0; b < 11; b++) { const c = cone(0.0035, [0, 0, 0], fan); c.rotation.z = (b - 5) * 0.09; }
+      } else if (M.angle > 0) {
+        for (const at of lensAt) cone(M.angle, at);
         if (k < MAX_SPOTS) {
-          spot = new THREE.SpotLight(0xffffff, 0, 40, angle * 1.15, 0.5, 1.3);
-          spot.position.y = lensY; head.add(spot);
-          const tgt = new THREE.Object3D(); tgt.position.set(0, lensY - 1, 0); head.add(tgt); spot.target = tgt;
+          spot = new THREE.SpotLight(0xffffff, 0, 45, Math.min(1.2, M.angle * 1.15 + (model === 'bar' ? 0.3 : 0)), model === 'beam' ? 0.15 : 0.5, 1.3);
+          spot.position.y = beamFrom; head.add(spot);
+          const tgt = new THREE.Object3D(); tgt.position.set(0, beamFrom - 1, 0); head.add(tgt); spot.target = tgt;
           if (shadowIds.has(f.id) && this.quality !== 'low') {
             spot.castShadow = true; spot.shadow.mapSize.set(512, 512); spot.shadow.bias = -0.0004; spot.shadow.radius = 6; spot.shadow.blurSamples = 10;
-            spot.shadow.camera.near = 0.3; spot.shadow.camera.far = 40;
+            spot.shadow.camera.near = 0.3; spot.shadow.camera.far = 45;
           }
         }
       }
-      const hit = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.8, 0.6), new THREE.MeshBasicMaterial({ visible: false }));
+      const hit = new THREE.Mesh(new THREE.BoxGeometry(model === 'bar' ? 1.05 : 0.6, 0.8, 0.6), new THREE.MeshBasicMaterial({ visible: false }));
       hit.position.y = -0.1; hit.userData = { kind: 'fixture', id: f.id }; root.add(hit); this.hitboxes.push(hit);
       this.rigGroup.add(root);
-      this.lamps.push({ f, root, head, body, beam, spot, point, lens, panel, cur: old.get(f.id) || { r: 0, g: 0, b: 0, o: 0, pan: 0.5, tilt: 0.5 } });
+      this.lamps.push({ f, root, head, body, beams, spot, point, lenses, panel, fan, power: M.beam, warm: model === 'fresnel' || model === 'blinder',
+        cur: old.get(f.id) || { r: 0, g: 0, b: 0, o: 0, pan: 0.5, tilt: 0.5 } });
     });
     this.select(this.picked);
   }
@@ -410,20 +433,21 @@ export class Rig3D {
       c.r += (to.r - c.r) * up; c.g += (to.g - c.g) * up; c.b += (to.b - c.b) * up;
       c.pan += (to.pan - c.pan) * aim; c.tilt += (to.tilt - c.tilt) * aim;
       col.setRGB(c.r, c.g, c.b);
+      if (l.warm) col.multiply(TUNGSTEN);                       // halogen and tungsten lamps burn warm
       const o = Math.max(0, c.o);
       if (l.f.kind === 'mover') l.head.rotation.set(-(1 - c.tilt) * 1.25, 0, (c.pan - 0.5) * 1.4, 'ZXY');
-      l.lens.material.color.copy(col).lerp(white, 0.35).multiplyScalar(o);
-      l.lens.material.opacity = Math.min(1, o * 1.4);
-      if (l.beam) {
-        const m = l.beam.material as THREE.ShaderMaterial;
-        m.uniforms.color.value.copy(col); m.uniforms.intensity.value = o * (l.f.kind === 'mover' ? 1.1 : 0.75);
-        l.beam.getWorldPosition(p); d.set(0, -1, 0).applyQuaternion(l.beam.getWorldQuaternion(q));
-        const floorY = Math.abs(p.x) < this.stage.width / 2 && Math.abs(p.z) < this.stage.depth / 2 ? this.stage.deck : 0;
-        const len = d.y < -0.05 ? Math.min(30, (p.y - floorY) / -d.y) : 30;
-        l.beam.scale.setScalar(len); l.beam.visible = o > 0.004;
+      for (const s of l.lenses) { s.material.color.copy(col).lerp(white, 0.35).multiplyScalar(o); s.material.opacity = Math.min(1, o * 1.4); }
+      if (l.fan) l.fan.rotation.y = Math.sin(t * 1.3 + k) * 0.6;   // the laser fan sweeps
+      for (const b of l.beams) {
+        const m = b.material as THREE.ShaderMaterial;
+        m.uniforms.color.value.copy(col); m.uniforms.intensity.value = o * l.power;
+        b.getWorldPosition(p); d.set(0, -1, 0).applyQuaternion(b.getWorldQuaternion(q));
+        const floorY = this.onDeck(p.x, p.z) ? this.stage.deck : 0;
+        const len = d.y < -0.05 ? Math.min(40, (p.y - floorY) / -d.y) : 40;
+        b.scale.setScalar(len); b.visible = o > 0.004;
       }
-      if (l.spot) { l.spot.color.copy(col); l.spot.intensity = o * (l.f.kind === 'mover' ? 520 : 380); }
-      if (l.point) l.point.intensity = o * 80;
+      if (l.spot) { l.spot.color.copy(col); l.spot.intensity = o * (MODEL[l.f.model]?.light ?? 380); }
+      if (l.point) l.point.intensity = o * (l.warm ? 140 : 80);
       if (l.panel) (l.panel.material as THREE.MeshBasicMaterial).color.setScalar(0.08 + o * 3);
     });
     if ((this.ledClock += dt) > 1 / 30 && this.leds.length) { this.ledClock = 0; this.drawLeds(feed(), t); }
@@ -433,7 +457,7 @@ export class Rig3D {
       if (this.camera.position.distanceTo(this.camTo.pos) < 0.02) this.camTo = null;
     }
     this.box?.update();
-    this.controls.update();
+    if (this.fly) this.flyStep(dt); else this.controls.update();
     this.composer.render(dt);
   }
 

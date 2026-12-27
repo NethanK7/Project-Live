@@ -87,14 +87,16 @@ Built in Svelte (`web/src/lights/`), on four tabs:
   truss), over the song's **Arrangement** (lanes of clips under the waveform, sections and stems; drag
   and stretch clips, double-click to add, Space plays, Delete removes) or **Session** (looks × groups,
   launched on the next bar). The inspector on the right follows the selection.
-- **Stage**: plan the room in 3D. Presets (Club, Church, Arena, Theatre, Festival), then add
-  trusses, LED walls, projection screens, risers, a drum kit, performers and speakers, add fixtures
-  and hang them, and move or turn anything with the gizmo (W move, E rotate, Delete, ⌘D duplicate,
-  ⌘Z / ⇧⌘Z undo and redo). Set the stage size, deck height, floor (gloss, marley, wood, concrete),
-  back wall (curtain, drape, brick, LED) and haze. LED walls and screens show the live look
-  (pixel-mapped from the rig) or the lyric on air. Saved with the show (`light_stage`, fixture `pos`/`rot`).
-  The renderer: textured surfaces with generated normal maps, soft shadows, a planar reflection in
-  the deck, volumetric beams, bloom; High / Medium / Low quality for slower Macs.
+- **Stage**: a 3D planner. Start from a preset (Club, Church, Arena, Theatre, Festival) or build from
+  the **Library**: drag (or click) trusses, ring trusses, truss towers, risers, steps, columns, scenic
+  flats, LED walls, screens, performers, a drum kit, keyboards, speakers, and any fixture type onto the
+  stage. **Scene** lists everything placed. Tools: Q select · W move · E rotate · R scale · F focus ·
+  Delete · ⌘D duplicate · ⌘Z / ⇧⌘Z. Properties: exact position, size, turn and colour; LED walls and
+  screens show the live look (pixel-mapped), the lyric on air, a video or image from Media, or a colour;
+  fixtures get position, how they hang, Test. Work lights (bulb) light the set while planning; the
+  Preview strip plays your looks on it. Saved with the show (`light_stage`, fixture `pos`/`rot`); a show
+  that never had a stage starts on the Club preset. Rendering: textures with generated normal maps,
+  soft shadows, a planar reflection in the deck, volumetric beams, bloom; High / Medium / Low quality.
 - **Setup**: the guided way in: **Rig** (add fixtures by type with the next free DMX address, patch
   sheet, Make groups, outputs, Test each fixture, a live 3D preview) → **Songs** (audio, Analyse) →
   **Vibe** (presets or your own words, Generate for every song) → **Show** (follow the band, go).
