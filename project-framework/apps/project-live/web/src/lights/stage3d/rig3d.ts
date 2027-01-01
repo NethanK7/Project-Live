@@ -14,6 +14,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { environment, scanned, type Scan } from './assets';
+import { headEuler, headPitch } from './beams';
 import { build } from './gear';
 import type { Stage, StageObj } from './presets';
 import { wall as wallSurface } from './textures';
@@ -21,7 +22,7 @@ import { wall as wallSurface } from './textures';
 export type Fix = { id: number; name: string; x: number; y: number; kind: string; model: string; pos: number[] | null; rot: number[] | null; label?: string };
 export type Live = { r: number; g: number; b: number; o: number; pan: number; tilt: number; zoom: number };
 /** A moving head's travel, as the DMX drives it: pan 0..1 over 540°, tilt 0..1 over 270°, 0.5 = straight down. */
-export const PAN_DEG = 540, TILT_DEG = 270;
+export { PAN_DEG, TILT_DEG } from './beams';
 export type Quality = 'high' | 'medium' | 'low';
 export type Picked = { kind: 'fixture' | 'object'; id: string | number } | null;
 export type Moved = { kind: 'fixture' | 'object'; id: string | number; pos: [number, number, number]; rot: [number, number]; scale: [number, number, number] };
@@ -44,7 +45,7 @@ export function deckShapes(st: Stage): THREE.Shape[] {
   }
   return [poly([[-W, -D], [W, -D], [W, D], [-W, D]])];
 }
-function inside(pts: THREE.Vector2[], x: number, y: number) {
+export function inside(pts: THREE.Vector2[], x: number, y: number) {
   let c = false;
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
     const a = pts[i], b = pts[j];
@@ -98,7 +99,7 @@ type Lamp = { f: Fix; root: THREE.Group; head: THREE.Object3D; body: THREE.Mesh[
   lenses: THREE.Sprite[]; panel?: THREE.Mesh; fan?: THREE.Group; power: number; warm: boolean; cur: Live;
   glow?: THREE.MeshBasicMaterial; sparks?: THREE.Points; plume?: boolean };
 // How each kind of fixture throws light: cone half-angle (rad), beam brightness, real light (cd at full)
-const MODEL: Record<string, { angle: number; beam: number; light: number }> = {
+export const MODEL: Record<string, { angle: number; beam: number; light: number }> = {
   par: { angle: 0.28, beam: 0.75, light: 380 }, wash: { angle: 0.17, beam: 1.0, light: 520 }, spot: { angle: 0.085, beam: 1.4, light: 600 },
   beam: { angle: 0.022, beam: 3.2, light: 160 }, bar: { angle: 0.16, beam: 0.55, light: 300 }, fresnel: { angle: 0.4, beam: 0.6, light: 420 },
   laser: { angle: 0, beam: 2.6, light: 0 }, blinder: { angle: 0, beam: 0, light: 0 }, strobe: { angle: 0, beam: 0, light: 0 }, fx: { angle: 0, beam: 0, light: 0 },
@@ -350,23 +351,20 @@ export class Rig3D {
       } else if (model === 'blinder') {                                            // two big tungsten cells
         part(new THREE.BoxGeometry(0.56, 0.3, 0.16), [0, -0.12, 0]);
         lensAt.push([-0.13, -0.12, 0.085], [0.13, -0.12, 0.085]); lensSize = 0.7;
-        if (!f.rot) head.rotation.x = 1.1;
       } else if (model === 'strobe') {
-        part(new THREE.BoxGeometry(0.6, 0.18, 0.14), [0, -0.04, 0]); head.rotation.x = 0.9; lensSize = 1.1; lensAt.push([0, -0.04, 0.08]);
+        part(new THREE.BoxGeometry(0.6, 0.18, 0.14), [0, -0.04, 0]); lensSize = 1.1; lensAt.push([0, -0.04, 0.08]);
       } else if (model === 'fresnel') {                                            // a theatre lantern with barn doors
         part(new THREE.BoxGeometry(0.26, 0.26, 0.34), [0, -0.12, 0]);
         for (const [x, z, ry] of [[0.15, 0, 0], [-0.15, 0, 0]] as const) { const d = part(new THREE.BoxGeometry(0.01, 0.2, 0.18), [x, -0.36, z]); d.rotation.z = Math.sign(x) * 0.35 + ry; }
-        if (!f.rot) head.rotation.x = f.y > 0.5 ? 0.45 : -0.45;
         beamFrom = -0.3; lensAt.push([0, beamFrom, 0]); lensSize = 0.65;
       } else if (model === 'profile' || model === 'follow') {                     // a profile spot / a followspot: a long barrel
         const L = model === 'follow' ? 0.75 : 0.5;
         part(new THREE.BoxGeometry(0.22, 0.24, 0.24), [0, -0.12, 0]);
         part(new THREE.CylinderGeometry(0.075, 0.09, L, 20), [0, -0.24 - L / 2, 0]);
-        if (!f.rot) head.rotation.x = f.y > 0.5 ? 0.55 : -0.55;
         beamFrom = -0.24 - L; lensAt.push([0, beamFrom, 0]); lensSize = 0.4;
       } else if (model === 'cyc') {                                                // a cyc flood on the floor, washing up the back wall
         part(new THREE.BoxGeometry(0.42, 0.18, 0.28), [0, 0.12, 0]);
-        head.rotation.x = Math.PI * 0.86; beamFrom = -0.05; lensAt.push([0, beamFrom, 0]); lensSize = 0.6;
+        beamFrom = -0.05; lensAt.push([0, beamFrom, 0]); lensSize = 0.6;
       } else if (model === 'tube') {                                               // a pixel tube hanging down, glowing along its length
         glow = new THREE.MeshBasicMaterial({ color: 0x000000, toneMapped: false });
         const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.0, 16), glow); tube.position.y = -0.55; head.add(tube);
@@ -374,7 +372,7 @@ export class Rig3D {
       } else if (model === 'matrix') {                                             // a 5×5 matrix of tungsten-style cells
         part(new THREE.BoxGeometry(0.55, 0.55, 0.12), [0, -0.3, 0]);
         for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) lensAt.push([-0.22 + c * 0.11, -0.08 - r * 0.11, 0.065]);
-        lensSize = 0.16; if (!f.rot) head.rotation.x = 1.15;
+        lensSize = 0.16;
       } else if (model === 'sunstrip') {                                           // ten warm lamps in a row
         part(new THREE.BoxGeometry(1.0, 0.1, 0.12), [0, -0.05, 0]);
         for (let c = 0; c < 10; c++) lensAt.push([-0.45 + c * 0.1, -0.1, 0]);
@@ -390,14 +388,13 @@ export class Rig3D {
         sparks.position.y = 0.22; sparks.frustumCulled = false; head.add(sparks);
       } else if (model === 'laser') {
         part(new THREE.BoxGeometry(0.24, 0.12, 0.3), [0, -0.06, 0]); lensAt.push([0, -0.12, 0.12]); lensSize = 0.25;
-        if (!f.rot) head.rotation.x = 1.35;                                         // lasers fire out over the crowd
       } else if (model === 'fx') {
         part(new THREE.BoxGeometry(0.5, 0.25, 0.3), [0, -0.12, 0]);
       } else {                                                                     // a par can
         part(new THREE.CylinderGeometry(0.14, 0.12, 0.3, 24), [0, -0.05, 0]);
-        if (!f.rot) head.rotation.x = f.y > 0.5 ? 0.3 : -0.3;
         beamFrom = -0.21; lensAt.push([0, beamFrom, 0]);
       }
+      head.rotation.x = headPitch(model, f);                                        // its resting pitch (beams.ts: shared with the 2D plan)
       const lenses = lensAt.map(at => {
         const l = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glow, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
         l.scale.setScalar(lensSize); l.position.set(...at); head.add(l); return l;
@@ -544,7 +541,7 @@ export class Rig3D {
       col.setRGB(c.r, c.g, c.b);
       if (l.warm) col.multiply(TUNGSTEN);                       // halogen and tungsten lamps burn warm
       const o = Math.max(0, c.o);
-      if (l.f.kind === 'mover') l.head.rotation.set(-(c.tilt - 0.5) * TILT_DEG * DEG, (c.pan - 0.5) * PAN_DEG * DEG, 0, 'YXZ');   // exactly what the DMX asks for
+      if (l.f.kind === 'mover') headEuler(true, '', l.f, c.pan, c.tilt, l.head.rotation);   // exactly what the DMX asks for
       for (const s of l.lenses) { s.material.color.copy(col).lerp(white, 0.35).multiplyScalar(o); s.material.opacity = Math.min(1, o * 1.4); }
       if (l.fan) l.fan.rotation.y = Math.sin(t * 1.3 + k) * 0.6;   // the laser fan sweeps
       if (l.glow) l.glow.color.copy(col).multiplyScalar(0.05 + o * 2.4);
@@ -563,7 +560,7 @@ export class Rig3D {
         b.getWorldPosition(p); d.set(0, -1, 0).applyQuaternion(b.getWorldQuaternion(q));
         const floorY = this.onDeck(p.x, p.z) ? this.stage.deck : 0;
         const len = d.y < -0.05 ? Math.min(40, (p.y - floorY) / -d.y) : 40;
-        const zw = l.f.kind === 'mover' ? 0.45 + 1.1 * (c.zoom ?? 0.5) : 1;          // zoom: 0 narrow, 1 wide
+        const zw = l.f.kind === 'mover' ? 0.45 + 1.1 * (c.zoom ?? 0.5) : 1;          // zoom: 0 narrow, 1 wide (beams.ts coneAngle)
         b.scale.set(len * zw, len, len * zw); b.visible = o > 0.004;
       }
       if (l.spot) { l.spot.color.copy(col); l.spot.intensity = o * (MODEL[l.f.model]?.light ?? 380); }

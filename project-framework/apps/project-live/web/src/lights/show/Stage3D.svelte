@@ -4,7 +4,7 @@
      mode="preview": look only -->
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import { G, kindOf, live, profiles, selectFixtures, ui } from '../store.svelte';
+  import { G, kindOf, lamp, live, profiles, selectFixtures, ui } from '../store.svelte';
   import type { Stage } from '../stage3d/presets';
   import { Rig3D, type Live, type LedFeed, type Moved, type Picked } from '../stage3d/rig3d';
 
@@ -36,12 +36,7 @@
   $effect(() => { const on = mode === 'design' && ui.grid, st = stage; void st; rig?.setGrid(on); });
   $effect(() => { const m = live.L.media as { id: string; kind: string }[] | undefined; if (rig && m) rig.mediaKinds = Object.fromEntries(m.map(x => [x.id, x.kind])); });
 
-  function target(_id: number, k: number): Live {
-    const L = live.lights, g = G();
-    const c = L.rgb?.[k] || g.rgb?.[k] || [0, 0, 0], m = Math.max(c[0], c[1], c[2]);
-    const p = L.pos?.[k] || [0.5, 0.5, 0.5];
-    return { r: m ? c[0] / m : 0, g: m ? c[1] / m : 0, b: m ? c[2] / m : 0, o: m / 255, pan: p[0], tilt: p[1], zoom: p[2] ?? 0.5 };
-  }
+  const target = (_id: number, k: number): Live => lamp(k);
   function feed(): LedFeed {                // what the LED walls show: the rig's colours across the stage, the beat, the lyric on air
     const L = live.lights, g = G(), rgb: number[][] = L.rgb || g.rgb || [];
     const lit = g.fixtures.map((f, k) => ({ x: (f as any).pos?.[0] ?? f.x, c: rgb[k] || [0, 0, 0] })).filter(q => Math.max(...q.c) > 8).sort((a, b) => a.x - b.x);
