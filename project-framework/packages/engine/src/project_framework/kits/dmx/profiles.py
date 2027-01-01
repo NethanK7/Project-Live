@@ -96,7 +96,14 @@ def clean_profile(p, existing_ids=()):
             pid, n = f"{base}-{n}", n + 1
     kind = "mover" if any(c["attr"] in POSITION for c in chans) else "par"
     model = p.get("model") if p.get("model") in MODELS else _model(kind)
-    return {"id": pid, "name": name, "kind": kind, "model": model, "builtin": False, "channels": chans}
+    out = {"id": pid, "name": name, "kind": kind, "model": model, "builtin": False, "channels": chans}
+    if kind == "mover":                           # the head's real travel, from its manual (most: 540° and 270°)
+        for k, lo, hi, d in (("pan_deg", 90, 720, 540), ("tilt_deg", 90, 360, 270)):
+            try:
+                out[k] = max(lo, min(hi, float(p.get(k) or d)))
+            except (TypeError, ValueError):
+                out[k] = d
+    return out
 
 
 def footprint(profile):

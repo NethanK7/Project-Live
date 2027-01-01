@@ -7,6 +7,7 @@ for RGBW fixtures, and a virtual dimmer for fixtures that have colour but no dim
 from .profiles import POSITION, footprint
 
 UNIVERSES = 64                       # universes 1..64 (each 512 channels)
+STANDARD = {"pan": 540.0, "tilt": 270.0}   # the travel every pan/tilt value in the app means (and most heads have)
 
 
 def _num(v, lo, hi, default, cast=float):
@@ -118,6 +119,8 @@ def encode(fixture, profile, v):
     vals = {"dim": dim, "r": r, "g": g, "b": b, "w": w, "a": a, "uv": uv}
     for k in POSITION:
         x = v.get(k, 0.5)
+        # the app works in one frame (pan over 540°, tilt over 270°); this head's real travel may differ
+        x = 0.5 + (x - 0.5) * STANDARD[k] / profile.get(f"{k}_deg", STANDARD[k])
         vals[k] = 1 - x if fixture.get(f"invert_{k}") else x
     out = bytearray()
     for c in chans:
