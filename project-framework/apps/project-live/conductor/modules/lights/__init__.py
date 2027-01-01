@@ -192,6 +192,16 @@ class Lights(Module):
     async def discover(self):
         await asyncio.to_thread(self.console.find_nodes)
 
+    @command("light_adopt")
+    def adopt(self, uids: list):
+        """Patch lights the last scan found (by RDM UID) at their own address, and route their universe."""
+        self.console.adopt(uids)
+
+    @command("light_connect")
+    def connect(self):
+        """Route every patched universe to the Art-Net node that outputs it."""
+        self.console.connect()
+
     @command("light_monitor")
     def monitor(self, universe=None):
         self.console.set_monitor(universe)
