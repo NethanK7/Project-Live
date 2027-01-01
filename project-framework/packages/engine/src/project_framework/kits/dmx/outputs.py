@@ -6,7 +6,8 @@
             second console can take over cleanly.
     usb     an Enttec DMX USB Pro (or compatible "Pro" widget) on a serial port: DMX straight out.
 
-discover() finds Art-Net nodes on the network (ArtPoll); ports() lists USB serial devices.
+discover() finds Art-Net nodes on the network (ArtPoll); rdm_discover() asks those nodes which fixtures
+are plugged into them (RDM over Art-Net); ports() lists USB serial devices.
 """
 import glob
 import os
@@ -15,7 +16,9 @@ import termios
 import time
 import uuid
 
-from .packets import ARTNET_PORT, SACN_PORT, artnet_packet, artpoll_packet, enttec_packet, parse_artpoll_reply, sacn_packet
+from .packets import (ARTNET_PORT, DEVICE_INFO, DEVICE_LABEL, DEVICE_MODEL_DESCRIPTION, MANUFACTURER_LABEL, SACN_PORT,
+                      artnet_packet, artpoll_packet, artrdm_packet, arttodrequest_packet, enttec_packet, parse_artpoll_reply,
+                      parse_artrdm, parse_arttoddata, parse_device_info, parse_rdm_response, rdm_get, sacn_packet)
 
 PROTOCOLS = ("off", "artnet", "sacn", "usb")
 
@@ -92,32 +95,99 @@ def ports():
     return sorted(glob.glob("/dev/cu.usbserial*") + glob.glob("/dev/cu.usbmodem*") + glob.glob("/dev/ttyUSB*") + glob.glob("/dev/ttyACM*"))
 
 
-def discover(wait=1.5):
-    """Art-Net nodes that answer an ArtPoll: [{"ip", "name", "long"}]. Raises OSError if port 6454 is taken."""
+def _artnet_socket():
+    """A broadcast UDP socket bound to 6454, where nodes answer. Raises OSError if the port is taken."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    if hasattr(socket, "SO_REUSEPORT"):
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
     try:
-        s.bind(("", ARTNET_PORT))                         # nodes answer to port 6454
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if hasattr(socket, "SO_REUSEPORT"):
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+        s.bind(("", ARTNET_PORT))
+    except OSError:
+        s.close()
+        raise
+    return s
+
+
+def _packets(s, end):
+    """(data, ip) for each packet that arrives before `end` (a time.monotonic() deadline)."""
+    while (left := end - time.monotonic()) > 0:
+        s.settimeout(left)
+        try:
+            data, (ip, _) = s.recvfrom(1024)
+        except socket.timeout:
+            return
+        yield data, ip
+
+
+def discover(wait=1.5):
+    """Art-Net nodes that answer an ArtPoll: [{"ip", "name", "long", "ports", "mac"}]. Raises OSError if port 6454 is taken."""
+    s = _artnet_socket()
+    try:
         for host in ("255.255.255.255", "2.255.255.255", "10.255.255.255", _lan_broadcast()):
             if host:
                 try:
                     s.sendto(artpoll_packet(), (host, ARTNET_PORT))
                 except OSError:
                     pass
-        found, end = {}, time.monotonic() + wait
-        while (left := end - time.monotonic()) > 0:
-            s.settimeout(left)
-            try:
-                data, (ip, _) = s.recvfrom(1024)
-            except socket.timeout:
-                break
+        found = {}
+        for data, ip in _packets(s, time.monotonic() + wait):
             node = parse_artpoll_reply(data)
             if node:
                 found[node["ip"] or ip] = {**node, "ip": node["ip"] or ip}
         return sorted(found.values(), key=lambda n: n["ip"])
+    finally:
+        s.close()
+
+
+SOURCE_UID = "7FF0:00000001"   # ours: 0x7FF0-0x7FFF is the ESTA prototype manufacturer-ID range
+RDM_PIDS = (DEVICE_INFO, MANUFACTURER_LABEL, DEVICE_MODEL_DESCRIPTION, DEVICE_LABEL)
+
+
+def rdm_discover(nodes, wait=2.0):
+    """The RDM fixtures behind the given nodes (from discover()), sorted by universe and address:
+    [{"uid", "node", "universe" (1-based), "address", "footprint", "category", "manufacturer", "model", "label", "personality"}].
+    Fields a fixture did not answer stay None (or ""). Raises OSError if port 6454 is taken."""
+    s = _artnet_socket()
+    try:
+        for n in nodes:
+            for pa in n.get("ports") or []:
+                try:
+                    s.sendto(arttodrequest_packet([pa]), (n["ip"], ARTNET_PORT))
+                except OSError:
+                    pass
+        ips = {n["ip"] for n in nodes}
+        found, tn = {}, 0
+        # shortcut: one try per GET, no retry or NACK/ACK_TIMER handling; add retries if nodes drop requests.
+        for data, ip in _packets(s, time.monotonic() + wait):
+            if ip not in ips:
+                continue
+            tod = parse_arttoddata(data)
+            if tod:
+                for uid in tod["uids"]:
+                    if uid in found:
+                        continue
+                    found[uid] = {"uid": uid, "node": ip, "universe": tod["address"] + 1, "address": None, "footprint": None, "category": None,
+                                  "manufacturer": "", "model": "", "label": "", "personality": None}
+                    for pid in RDM_PIDS:
+                        tn = (tn + 1) & 0xFF
+                        try:
+                            s.sendto(artrdm_packet(tod["address"], rdm_get(uid, SOURCE_UID, pid, tn)), (ip, ARTNET_PORT))
+                        except OSError:
+                            pass
+                continue
+            rdm = parse_artrdm(data)
+            r = rdm and parse_rdm_response(rdm)
+            fx = r and r["ack"] and found.get(r["uid"])
+            if not fx:
+                continue
+            if r["pid"] == DEVICE_INFO and (info := parse_device_info(r["data"])):
+                fx.update(address=info["start"], footprint=info["footprint"], personality=info["personality"], category=info["category"])
+            elif r["pid"] in (MANUFACTURER_LABEL, DEVICE_MODEL_DESCRIPTION, DEVICE_LABEL):
+                key = {MANUFACTURER_LABEL: "manufacturer", DEVICE_MODEL_DESCRIPTION: "model", DEVICE_LABEL: "label"}[r["pid"]]
+                fx[key] = r["data"][:32].split(b"\0", 1)[0].decode("latin-1").strip()
+        return sorted(found.values(), key=lambda f: (f["universe"], f["address"] or 0, f["uid"]))
     finally:
         s.close()
 

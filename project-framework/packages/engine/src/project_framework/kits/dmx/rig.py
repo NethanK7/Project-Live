@@ -30,6 +30,7 @@ def clean_fixture(f, profiles, fid):
         # where it hangs in 3D (metres) and how it is turned (tilt, yaw in degrees); None = not placed yet
         "pos": _vec(f.get("pos"), (-60, 0, -60), (60, 30, 60)),
         "rot": _vec(f.get("rot"), (-180, -360), (180, 360)),
+        "rdm": str(f["rdm"])[:16] if f.get("rdm") else None,      # the RDM UID it was found with
     }
 
 
@@ -128,3 +129,26 @@ def encode(fixture, profile, v):
         x16 = int(round(max(0.0, min(1.0, x)) * 65535))
         out.append(x16 & 0xFF if c["fine"] else x16 >> 8)
     return bytes(out)
+
+
+# RDM product categories (E1.20 Table A-5) -> the kind of fixture it is
+CATEGORY_KIND = {0x0101: "par", 0x0102: "mover", 0x0103: "mover", 0x0500: "dimmer", 0x0501: "dimmer", 0x0401: "fx", 0x0402: "fx"}
+
+
+def match_found(found, fixtures, profiles):
+    """Lights that answered RDM, set against the patch: for each, the fixture patched at its address (if any),
+    whether it lines up ("ok", "moved": patched elsewhere, "size": a different channel count, "new": not
+    patched), and a built-in profile with its channel count to patch it as."""
+    out = []
+    for d in found:
+        at = next((f for f in fixtures if f["universe"] == d["universe"] and f["address"] == d["address"]), None)
+        size = d.get("footprint")
+        if at:
+            state = "ok" if not size or footprint(profiles[at["profile"]]) == size else "size"
+        else:
+            state = "moved" if any(f.get("rdm") == d["uid"] for f in fixtures) else "new"
+        kind = CATEGORY_KIND.get(d.get("category") or 0, CATEGORY_KIND.get((d.get("category") or 0) & 0xFF00))
+        fits = [p for p in profiles.values() if size and footprint(p) == size]
+        best = next((p for p in fits if p["kind"] == kind), fits[0] if fits else None)
+        out.append({**d, "kind": kind, "fixture": at["id"] if at else None, "state": state, "profile": best["id"] if best else None})
+    return out

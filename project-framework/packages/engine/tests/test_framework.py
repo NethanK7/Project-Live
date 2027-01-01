@@ -192,3 +192,91 @@ def test_pictures_of_the_rig_show_every_colour_a_fixture_puts_out():
     assert shown(p["spot16"], {"dim": 1, "color": 0.15}) == [255, 0, 0]                             # a colour wheel slot
     assert shown(p["dimmer"], {"dim": 0.5}) == [128, 128, 128]                                       # no colour: white
     assert shown(p["rgb"], {"dim": 0}) == [0, 0, 0]
+
+
+# ---- RDM over Art-Net: finding the fixtures that are plugged in -------------------------------------
+def _rdm_reply(src, pid, data, cc=0x21, rtype=0):
+    import struct
+    msg = (bytes([0xCC, 1, 24 + len(data)]) + bytes.fromhex("7FF000000001") + bytes.fromhex(src.replace(":", ""))
+           + bytes([1, rtype, 0]) + struct.pack(">HBHB", 0, cc, pid, len(data)) + data)
+    return msg + struct.pack(">H", sum(msg) & 0xFFFF)
+
+
+def _tod(address, uids):
+    return (b"Art-Net\0" + b"\x00\x81" + bytes([0, 14, 1, 1]) + bytes(6) + bytes([0, address >> 8, 0, address & 0xFF, 0, len(uids), 0,
+            len(uids)]) + b"".join(bytes.fromhex(u.replace(":", "")) for u in uids))
+
+
+def _info(start=17, footprint=12):
+    import struct
+    return struct.pack(">HHHIHBBHHB", 0x0100, 0x1234, 0x0101, 1, footprint, 2, 5, start, 0, 1)
+
+
+def test_rdm_get_has_a_good_checksum():
+    m = packets.rdm_get("0001:00000042", "7FF0:00000001", packets.DEVICE_INFO, tn=3)
+    assert len(m) == 26 and m[:3] == bytes([0xCC, 1, 24]) and m[20] == 0x20 and m[21:23] == b"\x00\x60"
+    assert int.from_bytes(m[24:26], "big") == sum(m[:24])
+    assert packets.parse_rdm_response(m) is None                              # a GET is not a response
+
+
+def test_device_info_inside_artrdm():
+    wire = packets.artrdm_packet(16, _rdm_reply("0001:00000042", packets.DEVICE_INFO, _info()))
+    assert wire[21] == 0 and wire[23] == 16 and wire[24] == 0x01              # Net, Address, no 0xCC on the wire
+    r = packets.parse_rdm_response(packets.parse_artrdm(wire))
+    assert r["uid"] == "0001:00000042" and r["pid"] == 0x60 and r["ack"]
+    info = packets.parse_device_info(r["data"])
+    assert info["footprint"] == 12 and info["start"] == 17 and info["personality"] == [2, 5] and info["model_id"] == 0x1234
+    bad = bytearray(packets.parse_artrdm(wire)); bad[-1] ^= 1
+    assert packets.parse_rdm_response(bytes(bad)) is None
+
+
+def test_arttoddata_and_request():
+    tod = packets.parse_arttoddata(_tod(0x0103, ["0001:00000042", "7A70:DEADBEEF"]))
+    assert tod == {"address": 0x0103, "uids": ["0001:00000042", "7A70:DEADBEEF"]}
+    req = packets.arttodrequest_packet([0x0103])
+    assert len(req) == 56 and req[8:10] == b"\x00\x80" and req[21] == 1 and req[23] == 1 and req[24] == 3
+    assert packets.parse_arttoddata(packets.artpoll_packet()) is None
+
+
+def test_artpoll_reply_output_ports():
+    r = bytearray(239)
+    r[:10] = b"Art-Net\0\x00\x21"
+    r[10:14] = bytes([2, 0, 0, 9])
+    r[18], r[19], r[173] = 0, 1, 2
+    r[174:176] = bytes([0x80, 0x80])
+    r[190:192] = bytes([0, 1])
+    r[201:207] = bytes([0xAA, 0xBB, 0xCC, 0, 1, 2])
+    node = packets.parse_artpoll_reply(bytes(r))
+    assert node["ports"] == [16, 17] and node["mac"] == "aa:bb:cc:00:01:02" and node["ip"] == "2.0.0.9"
+
+
+def test_rdm_discover_talks_to_a_fake_node(monkeypatch):
+    from project_framework.kits.dmx import outputs
+    uid, ip = "0001:00000042", "2.0.0.9"
+
+    class Sock:
+        def __init__(self):
+            self.inbox = []
+        def sendto(self, data, addr):
+            assert addr == (ip, packets.ARTNET_PORT)
+            if data[8:10] == b"\x00\x80":
+                self.inbox.append(_tod(16, [uid]))
+            else:
+                get = packets.parse_artrdm(data)
+                pid = int.from_bytes(get[21:23], "big")
+                body = {0x60: _info(), 0x81: b"Acme\0", 0x80: b"Wash 7", 0x82: b""}[pid]
+                self.inbox.append(b"garbage")
+                self.inbox.append(packets.artrdm_packet(16, _rdm_reply(uid, pid, body)))
+        def settimeout(self, t):
+            pass
+        def recvfrom(self, n):
+            if not self.inbox:
+                raise TimeoutError
+            return self.inbox.pop(0), (ip, 6454)
+        def close(self):
+            pass
+
+    monkeypatch.setattr(outputs, "_artnet_socket", Sock)
+    assert outputs.rdm_discover([{"ip": ip, "ports": [16]}], wait=1) == [
+        {"uid": uid, "node": ip, "universe": 17, "address": 17, "footprint": 12, "category": 257, "manufacturer": "Acme", "model": "Wash 7",
+         "label": "", "personality": [2, 5]}]
