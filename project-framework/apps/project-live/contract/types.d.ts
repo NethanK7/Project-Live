@@ -15,10 +15,14 @@ export interface Commands {
   input_remove: { path: string; };
   /** sound */
   input_select: { source: string; device?: unknown; path?: unknown; channel?: unknown; };
+  /** lights: Patch lights the last scan found (by RDM UID) at their own address, and route their universe. */
+  light_adopt: { uids: unknown; };
   /** lights */
   light_back: { list: string; };
   /** lights */
   light_clear: Record<string, never>;
+  /** lights: Route every patched universe to the Art-Net node that outputs it. */
+  light_connect: Record<string, never>;
   /** lights */
   light_cue: { list: string; cue: string; fields: unknown; };
   /** lights */
@@ -312,12 +316,14 @@ export type State = {
       name: string;
       pos: unknown;
       profile: string;
+      rdm: unknown;
       rot: unknown;
       universe: number;
       x: number;
       y: number;
     }[];
     follow: boolean;
+    found: unknown[];
     fx_moves: {
       chase: string;
       circle: string;
@@ -431,6 +437,7 @@ export type State = {
     react_actions: string[];
     reactive: number;
     rgb: number[][];
+    scanning: boolean;
     sequencer: {
       on: boolean;
       per_beat: number;

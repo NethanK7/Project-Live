@@ -85,6 +85,16 @@
       }
     }
   },
+  "light_adopt": {
+    "module": "lights",
+    "doc": "Patch lights the last scan found (by RDM UID) at their own address, and route their universe.",
+    "params": {
+      "uids": {
+        "type": "any",
+        "required": true
+      }
+    }
+  },
   "light_back": {
     "module": "lights",
     "doc": "",
@@ -98,6 +108,11 @@
   "light_clear": {
     "module": "lights",
     "doc": "",
+    "params": {}
+  },
+  "light_connect": {
+    "module": "lights",
+    "doc": "Route every patched universe to the Art-Net node that outputs it.",
     "params": {}
   },
   "light_cue": {
