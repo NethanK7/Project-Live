@@ -59,7 +59,8 @@ def test_enttec_and_artpoll_packets():
     e = dmx.enttec_packet(bytes([255, 7]))
     assert e[:4] == bytes([0x7E, 6, 0x01, 0x02]) and e[4] == 0 and e[5:7] == bytes([255, 7]) and e[-1] == 0xE7 and len(e) == 518
     reply = b"Art-Net\0" + b"\x00\x21" + bytes([192, 168, 1, 50]) + bytes(12) + b"Node 1".ljust(18, b"\0") + b"Stage node".ljust(64, b"\0")
-    assert dmx.parse_artpoll_reply(reply) == {"ip": "192.168.1.50", "name": "Node 1", "long": "Stage node"}
+    assert dmx.parse_artpoll_reply(reply) == {"ip": "192.168.1.50", "name": "Node 1", "long": "Stage node",
+                                             "ports": [], "mac": ""}
     assert dmx.parse_artpoll_reply(dmx.artpoll_packet()) is None
 
 
@@ -315,3 +316,26 @@ def test_old_show_file_is_upgraded(tmp_path, monkeypatch):
     assert L.cfg["outputs"]["1"]["address"] == 3 and L.cfg["outputs"]["2"]["address"] == 4 and L.cfg["outputs"]["2"]["host"] == "10.0.0.5"
     assert L.cfg["master"] == 0.5 and L.cfg["map"]["chorus"] == "Lift" and json.loads((tmp_path / "lighting.json").read_text())["version"] == 2
     assert json.loads((tmp_path / "lighting.v1.json").read_text()) == old             # the old file is kept
+
+
+def test_lights_found_over_rdm_are_matched_to_the_patch_and_adopted(tmp_path, monkeypatch):
+    from project_framework.kits.dmx.rig import match_found
+    found = [{"uid": "1234:00000001", "node": "10.0.0.5", "universe": 1, "address": 1, "footprint": 11, "category": 0x0102,
+              "manufacturer": "Acme", "model": "Spot 300", "label": "", "personality": [1, 2]},
+             {"uid": "1234:00000002", "node": "10.0.0.5", "universe": 1, "address": 100, "footprint": 4, "category": 0x0101,
+              "manufacturer": "Acme", "model": "Par", "label": "SL par", "personality": [1, 1]}]
+    from project_framework.kits.dmx.profiles import BUILTIN
+    prof = {p["id"]: p for p in BUILTIN}
+    fixtures = [{"id": 1, "universe": 1, "address": 1, "profile": "wash16"}]
+    m = match_found(found, fixtures, prof)
+    assert m[0]["state"] == "ok" and m[0]["fixture"] == 1
+    assert m[1]["state"] == "new" and prof[m[1]["profile"]]["kind"] == "par" and len(prof[m[1]["profile"]]["channels"]) == 4
+
+    L = make(tmp_path, monkeypatch)
+    L.fixtures_delete([f["id"] for f in L.cfg["fixtures"]])
+    L.output_delete(1)
+    L.nodes, L.rdm = [{"ip": "10.0.0.5", "ports": [0]}], found
+    L.adopt(["1234:00000001", "1234:00000002"])
+    assert [(f["universe"], f["address"], f["name"], f["rdm"]) for f in L.cfg["fixtures"]] == [(1, 1, "Spot 300 1", "1234:00000001"), (1, 100, "SL par 1", "1234:00000002")]
+    assert L.cfg["outputs"]["1"]["protocol"] == "artnet" and L.cfg["outputs"]["1"]["host"] == "10.0.0.5"
+    assert [d["state"] for d in L.state()["found"]] == ["ok", "ok"]

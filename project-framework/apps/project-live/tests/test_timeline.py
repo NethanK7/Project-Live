@@ -85,24 +85,25 @@ def test_generate_writes_lanes_for_the_rig_and_plays_them(tmp_path, monkeypatch)
     assert L.values[1]["dim"] > intro and L.values[1]["r"] > L.values[1]["b"]          # brighter on the drop, warm
 
 
-def test_groups_added_after_analysis_get_a_lane_when_generating(tmp_path, monkeypatch):
+def test_lights_added_after_analysis_join_their_role_lane_when_generating(tmp_path, monkeypatch):
     L = make(tmp_path, monkeypatch)
     song_audio(tmp_path / "s.wav")
     L.tl_audio("s1", str(tmp_path / "s.wav"))
     L.tl_analyse("s1")
-    first = [ln["id"] for ln in L.cfg["timelines"]["s1"]["lanes"]]
-    L.patch_add("wash16", count=2, universe=1)                # the rig grows after the song was analysed
-    movers = [f["id"] for f in L.cfg["fixtures"] if f["profile"] == "wash16"]
-    L.group_save(None, "Movers", movers)
+    L.tl_generate("s1", "party")
+    first = {ln["role"]: ln["id"] for ln in L.cfg["timelines"]["s1"]["lanes"]}
+    L.patch_add("wash16", count=2, universe=1)                # the rig grows after the song was generated
+    L.tl_lane("s1", None, {"name": "Mine", "role": "wash"})    # and the operator made a lane by hand
     L.tl_generate("s1", "party")
     lanes = L.cfg["timelines"]["s1"]["lanes"]
-    assert [ln["id"] for ln in lanes][:len(first)] == first       # the lanes already there are kept
-    mv = next(ln for ln in lanes if ln["name"] == "Movers")
-    assert mv["role"] == "movers" and mv["clips"]
+    assert all(ln["id"] == first[ln["role"]] for ln in lanes if ln["role"] in first and ln.get("generated"))   # ids kept
+    mv = next(ln for ln in lanes if ln["role"] == "movers")
+    assert mv["name"] == "Moving heads" and len(mv["fixtures"]) == 2 and mv["clips"] and mv["moves"]
+    assert [ln["name"] for ln in lanes].count("Mine") == 1
     L.tl_generate("s1", "party")
-    assert len(L.cfg["timelines"]["s1"]["lanes"]) == len(lanes)   # and never added twice
-
-
+    assert len(L.cfg["timelines"]["s1"]["lanes"]) == len(lanes)   # never added twice
+    plan = L.cfg["timelines"]["s1"]["parsed"]["plan"]
+    assert any(p[0] == "Moving heads" and p[1] == 2 for p in plan)
 
 
 def test_hits_never_exceed_three_a_second(tmp_path, monkeypatch):
@@ -153,7 +154,9 @@ def test_score_lands_on_every_beat_and_punches_on_kicks():
     assert score[0][1] == score[1][1] != score[2][1]          # the verse steps colour every 2 beats
     assert drop[1] != score[41][1]                            # the drop every beat
     assert _event(score, 16.2) == score[32] and _event(score, -1) is None
-    assert lanes[1]["moves"] and lanes[1]["moves"][0][0] == 16.0      # moving heads change on the drop's bars and guitar
+    mv = lanes[1]["moves"]
+    assert mv[0] == [0, "band"] and [16, "crowd"] in mv            # on the band in the verse, out over the crowd on the drop
+    assert [17.0, "air"] in mv and all(b[0] - a[0] >= 1.0 for a, b in zip(mv, mv[1:]))   # guitar hits, never faster than a head
 
 
 def test_the_eq_spreads_the_sound_across_the_stage_low_to_high():
@@ -218,3 +221,48 @@ def test_lane_automation_shapes_the_lights_as_the_song_plays(tmp_path, monkeypat
     import pytest
     with pytest.raises(ValueError):
         L.tl_auto("s1", lane["id"], "laser-beam", [[0, 1]])
+
+
+def test_the_brief_reads_sections_shades_and_where_the_heads_go():
+    v = parse_vibe("Rock show, deep red and white. Chorus in gold, dark verses, no blue, "
+                   "blackout before the drop, beams into the air, silhouette, change colour every bar, at 80%")
+    assert v["palette"][0] == "#8c1010" and "#fff3e6" in v["palette"]           # "deep red" is shaded
+    assert v["sections"]["drop"] == ["#ffc44d"] and v["levels"]["verse"] == 0.55
+    assert v["blackout"] and v["aim"] == "air" and v["front"] is None and v["step"] == 4 and v["energy"] == 0.8
+    assert "#1e56ff" not in v["palette"]
+    warm = parse_vibe("Worship: warm purples and blues, build slowly, big on the chorus")
+    assert warm["palette"][:2] == ["#7a2cff", "#1e56ff"] and warm["levels"]["drop"] == 1.15 and warm["front"]
+
+
+def test_each_head_is_aimed_at_its_target_from_where_it_hangs():
+    import math
+    from conductor.modules.lights.design import aim, aims, roles
+    from project_framework.kits.dmx.profiles import BUILTIN
+
+    def beam(pos, rot, pan, tilt):                           # the 3D view's head: Ry(rot1)·Rx(rot0) · Ry(yaw)·Rx(a) · (0,-1,0)
+        yaw, a = (pan - 0.5) * 540 * math.pi / 180, -(tilt - 0.5) * 270 * math.pi / 180
+        x, y, z = -math.sin(a) * math.sin(yaw), -math.cos(a), -math.sin(a) * math.cos(yaw)
+        if rot:
+            t0, t1 = rot[0] * math.pi / 180, rot[1] * math.pi / 180
+            y, z = y * math.cos(t0) - z * math.sin(t0), y * math.sin(t0) + z * math.cos(t0)
+            x, z = x * math.cos(t1) + z * math.sin(t1), -x * math.sin(t1) + z * math.cos(t1)
+        return x, y, z
+
+    for pos, rot, target in [([2, 6, -1], None, [0, 1.5, 0]), ([-3, 5.5, 2], [20, -30], [1, 1.2, 8]), ([0, 0.7, -3], [180, 0], [4, 12, 6])]:
+        pan, tilt = aim(pos, rot, target)
+        d = [t - p for t, p in zip(target, pos)]
+        n = math.sqrt(sum(x * x for x in d))
+        got = beam(pos, rot, pan, tilt)
+        assert sum(g * x / n for g, x in zip(got, d)) > math.cos(math.radians(0.5))        # within half a degree
+
+    st = {"width": 12, "depth": 8, "deck": 0.6, "objects": [
+        {"type": "drums", "x": 0, "y": 0.6, "z": -2, "h": 1.2}, {"type": "mic", "x": 0.5, "y": 0.6, "z": 2.5, "h": 1.6}]}
+    prof = {p["id"]: p for p in BUILTIN}
+    fx = [{"id": 1, "profile": "wash16", "pos": [-3, 6, 1], "rot": None}, {"id": 2, "profile": "wash16", "pos": [3, 6, 1], "rot": None},
+          {"id": 3, "profile": "ers", "pos": [0, 7, 9], "rot": [45, 0]}, {"id": 4, "profile": "cyc", "pos": [0, 0.6, -3.6], "rot": None},
+          {"id": 5, "profile": "drgbw", "pos": [0, 6, -1], "rot": None}, {"id": 6, "profile": "strobe", "pos": [0, 6, 0], "rot": None},
+          {"id": 7, "profile": "co2", "pos": [1, 0.6, 3], "rot": None}]
+    assert roles(fx, prof, st) == {1: "movers", 2: "movers", 3: "front", 4: "floor", 5: "wash", 6: "strobe"}
+    a = aims(fx, prof, st)
+    assert set(a) == {1, 2} and a[1]["lead"] != a[2]["lead"]             # the same singer, a different angle from each side
+    assert a[1]["lead"][0] < 0.5 < a[2]["lead"][0] or a[1]["lead"][0] > 0.5 > a[2]["lead"][0]
