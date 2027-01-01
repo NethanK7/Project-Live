@@ -158,6 +158,73 @@ def rdm_discover(nodes, wait=2.0):
                 except OSError:
                     pass
         ips = {n["ip"] for n in nodes}
+        found, asked, answered, tn = {}, {}, set(), 0
+
+        def ask(uid):
+            nonlocal tn
+            pa, ip = asked[uid]
+            for pid in RDM_PIDS:
+                if (uid, pid) in answered:
+                    continue
+                tn = (tn + 1) & 0xFF
+                try:
+                    s.sendto(artrdm_packet(pa, rdm_get(uid, SOURCE_UID, pid, tn)), (ip, ARTNET_PORT))
+                except OSError:
+                    pass
+
+        start = time.monotonic()
+        # two rounds: whatever a fixture has not answered by half time is asked once more
+        # shortcut: no ACK_TIMER / ACK_OVERFLOW handling; a fixture that defers its answer stays blank.
+        for end in (start + wait / 2, start + wait):
+            for uid in list(asked):
+                if end > start + wait / 2:
+                    ask(uid)
+            for data, ip in _packets(s, end):
+                if ip not in ips:
+                    continue
+                tod = parse_arttoddata(data)
+                if tod:
+                    for uid in tod["uids"]:
+                        if uid in found:
+                            continue
+                        found[uid] = {"uid": uid, "node": ip, "universe": tod["address"] + 1, "address": None, "footprint": None, "category": None,
+                                      "manufacturer": "", "model": "", "label": "", "personality": None}
+                        asked[uid] = (tod["address"], ip)
+                        ask(uid)
+                    continue
+                rdm = parse_artrdm(data)
+                r = rdm and parse_rdm_response(rdm)
+                fx = r and r["ack"] and found.get(r["uid"])
+                if not fx:
+                    continue
+                answered.add((r["uid"], r["pid"]))
+                if r["pid"] == DEVICE_INFO and (info := parse_device_info(r["data"])):
+                    fx.update(address=info["start"], footprint=info["footprint"], personality=info["personality"], category=info["category"])
+                elif r["pid"] in (MANUFACTURER_LABEL, DEVICE_MODEL_DESCRIPTION, DEVICE_LABEL):
+                    key = {MANUFACTURER_LABEL: "manufacturer", DEVICE_MODEL_DESCRIPTION: "model", DEVICE_LABEL: "label"}[r["pid"]]
+                    fx[key] = r["data"][:32].split(b"\0", 1)[0].decode("latin-1").strip()
+        return sorted(found.values(), key=lambda n: n["ip"])
+    finally:
+        s.close()
+
+
+SOURCE_UID = "7FF0:00000001"   # ours: 0x7FF0-0x7FFF is the ESTA prototype manufacturer-ID range
+RDM_PIDS = (DEVICE_INFO, MANUFACTURER_LABEL, DEVICE_MODEL_DESCRIPTION, DEVICE_LABEL)
+
+
+def rdm_discover(nodes, wait=2.0):
+    """The RDM fixtures behind the given nodes (from discover()), sorted by universe and address:
+    [{"uid", "node", "universe" (1-based), "address", "footprint", "category", "manufacturer", "model", "label", "personality"}].
+    Fields a fixture did not answer stay None (or ""). Raises OSError if port 6454 is taken."""
+    s = _artnet_socket()
+    try:
+        for n in nodes:
+            for pa in n.get("ports") or []:
+                try:
+                    s.sendto(arttodrequest_packet([pa]), (n["ip"], ARTNET_PORT))
+                except OSError:
+                    pass
+        ips = {n["ip"] for n in nodes}
         found, tn = {}, 0
         # shortcut: one try per GET, no retry or NACK/ACK_TIMER handling; add retries if nodes drop requests.
         for data, ip in _packets(s, time.monotonic() + wait):
