@@ -125,3 +125,9 @@ export function lamp(k: number) {
   const p = L.pos?.[k] || [0.5, 0.5, 0.5];
   return { r: m ? c[0] / m : 0, g: m ? c[1] / m : 0, b: m ? c[2] / m : 0, o: m / 255, pan: p[0], tilt: p[1], zoom: p[2] ?? 0.5 };
 }
+
+/** Open the place a pre-show check says to fix it: a Setup step, the Stage tab or the Console. */
+export function fixAt(where: string) {
+  if (where === 'stage' || where === 'console') ui.tab = where;
+  else { ui.tab = 'setup'; ui.step = where; }
+}
