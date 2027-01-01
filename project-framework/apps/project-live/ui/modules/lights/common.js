@@ -18,7 +18,6 @@ export const ui = {
   fxType: 'wave', fxRate: 1,
 };
 
-export function setTab(t) { ui.tab = t; prefs.set('lights.tab', t); app.render(); }
 export function select(ids) { ui.sel = new Set(ids); prefs.set('lights.sel', [...ui.sel]); app.render(); }
 export const selected = () => G().fixtures.filter(f => ui.sel.has(f.id)).map(f => f.id);
 
