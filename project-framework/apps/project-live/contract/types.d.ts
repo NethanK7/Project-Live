@@ -225,6 +225,7 @@ export type State = {
       model: string;
       name: string;
     }[];
+    checks: string[][];
     clashes: unknown[];
     cuelists: {
       chase: {
@@ -368,6 +369,7 @@ export type State = {
     };
     master: number;
     nodes: unknown[];
+    offset: number;
     outputs: {
       "1": {
         address: number;
