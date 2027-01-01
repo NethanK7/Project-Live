@@ -33,13 +33,14 @@ from project_framework.kits.audio.analysis import analyse, sections_from_cues
 from project_framework.kits.audio.live import LiveStems
 from project_framework.kits.audio.stems import STEP as STEM_STEP, eq as eq_bands, stems
 from .fx import FLASH_GAP, FX, FX_LABEL, Clock, FxRunner, Sequencer, clean_fx, hex_rgb
-from project_framework.kits.dmx.outputs import Outputs, clean_output, discover, ports
+from project_framework.kits.dmx.outputs import Outputs, clean_output, discover, ports, rdm_discover
 from .playback import Playback
 from .react import ACTIONS as REACT_ACTIONS, PARTS, React, clean_eq, clean_rules
 from project_framework.kits.dmx.profiles import ATTRS, BUILTIN, clean_profile, footprint
-from project_framework.kits.dmx.rig import UNIVERSES, clashes, clean_fixture, defaults, encode, next_address, shown
+from project_framework.kits.dmx.rig import UNIVERSES, clashes, clean_fixture, defaults, encode, match_found, next_address, shown
 from .stage import clean_stage
-from .timeline import AUTO, Player, clean_auto, beat_at, clean_clip, generate, lanes_for, parse_vibe, render as render_timeline
+from .design import ROLES, aims as head_aims
+from .timeline import AUTO, Player, advice, clean_auto, beat_at, clean_clip, generate, lanes_for, parse_vibe, render as render_timeline
 
 FPS = 40
 KINDS = ("verse", "chorus", "bridge", "other")
@@ -155,9 +156,11 @@ class Lights:
         self.values = {}                     # the last frame: fixture id -> attributes
         self._pending = []                   # lists to step after this frame (follow, chase)
         self.monitor, self.nodes, self.ports, self.error = None, [], ports(), ""
+        self.rdm, self.scanning = [], False  # lights that answered RDM on the last scan
         self.player, self.tl_open, self.analysing = Player(), None, set()
         self._stop = threading.Event()
         self._dirty = 0.0
+        self._aims = None                    # moving heads' pan/tilt for each place on stage (aims())
         main = self.cfg["cuelists"][0]
         start = next((i for i, c in enumerate(main["cues"]) if c["name"] == "Ambient"), 0 if main["cues"] else None)
         if start is not None:
@@ -209,6 +212,7 @@ class Lights:
         return {**{p["id"]: p for p in BUILTIN}, **{p["id"]: p for p in self.cfg["profiles"]}}
 
     def _changed(self, save=True, slider=False):
+        self._aims = None                        # the rig or the stage may have moved
         if slider:
             self._dirty = time.monotonic()       # a slider sends every step of a drag: save once it rests
         elif save:
@@ -622,15 +626,43 @@ class Lights:
         self._changed()
 
     def find_nodes(self):
-        """Ask the network for Art-Net nodes (blocks about 1.5 s)."""
+        """Scan for hardware: Art-Net nodes, then the RDM lights behind them, and USB interfaces (blocks ~4 s)."""
+        self.scanning = True
+        self.show.changed()
+        rdm = []
         try:
             nodes = discover()
             self.error = "" if nodes else "No Art-Net nodes answered. Check the cable, the node's IP and that it is on the same network."
+            if nodes:
+                rdm = rdm_discover(nodes)
         except OSError as e:
             nodes, self.error = [], f"Could not listen for Art-Net replies ({e.strerror or e}). Is another lighting app using port 6454?"
-        self.nodes = nodes
+        finally:
+            self.scanning = False
+        self.nodes, self.rdm = nodes, rdm
         self.ports = ports()
         self.show.changed()
+
+    def adopt(self, uids):
+        """Patch lights found over RDM at the address they already listen on, and route their universe to their node."""
+        found = {d["uid"]: d for d in match_found(self.rdm, self.cfg["fixtures"], self.profiles())}
+        for uid in uids:
+            d = found.get(uid)
+            if not d or d["state"] == "ok" or not d["profile"] or not d["address"]:
+                continue
+            self.patch_add(d["profile"], 1, d["universe"], d["address"], d["label"] or d["model"] or None)
+            with self.lock:
+                self.cfg["fixtures"][-1]["rdm"] = uid
+        self.connect()
+
+    def connect(self):
+        """Send every universe the patch uses to the Art-Net node that outputs it (universes already routed stay)."""
+        used = {f["universe"] for f in self.cfg["fixtures"]}
+        for n in self.nodes:
+            for pa in n.get("ports") or []:
+                u = pa + 1
+                if u in used and self.cfg["outputs"].get(str(u), {}).get("protocol", "off") == "off":
+                    self.output_set(u, {"protocol": "artnet", "host": n["ip"], "address": pa})
 
     def set_monitor(self, universe):
         self.monitor = int(universe) if universe else None
@@ -639,7 +671,15 @@ class Lights:
     def _lane_fixtures(self, tl):
         groups = {g["id"]: g["fixtures"] for g in self.cfg["groups"]}
         everyone = [f["id"] for f in self.cfg["fixtures"]]
-        return {lane["id"]: groups.get(lane["group"], everyone if lane["group"] is None else []) for lane in tl["lanes"]}
+        ids = set(everyone)
+        return {lane["id"]: [i for i in lane["fixtures"] if i in ids] if "fixtures" in lane else groups.get(lane["group"], everyone if lane["group"] is None else [])
+                for lane in tl["lanes"]}
+
+    def aims(self):
+        """Each moving head's pan and tilt for the named places on stage (kept until the rig or stage changes)."""
+        if self._aims is None:
+            self._aims = head_aims(self.cfg["fixtures"], self.profiles(), self.cfg["stage"])
+        return self._aims
 
     def _tl(self, song):
         tl = self.cfg["timelines"].get(song)
@@ -693,7 +733,7 @@ class Lights:
             tl = self.cfg["timelines"].setdefault(song, {"audio": None, "analysis": {}, "vibe": "", "parsed": None, "lanes": []})
             tl["analysis"] = a
             if not tl["lanes"]:
-                tl["lanes"] = lanes_for(self.cfg["groups"], self.cfg["fixtures"], self.profiles())
+                tl["lanes"] = lanes_for(self.cfg["fixtures"], self.profiles(), self.cfg["stage"])
             self.tl_open = song
         title = self.show.songs.get(song, {}).get("title", song)
         self.show.say(f"Lights: analysed “{title}”: {round(a['bpm'])} BPM, {len(a['sections'])} sections", "light")
@@ -705,11 +745,17 @@ class Lights:
             if not tl["analysis"].get("sections"):
                 raise ValueError("Analyse the song first")
             parsed = parse_vibe(vibe)
-            # groups made since the song was analysed get a lane too (the lanes already there are kept)
-            have = {ln["group"] for ln in tl["lanes"]}
-            tl["lanes"] += [ln for ln in lanes_for(self.cfg["groups"], self.cfg["fixtures"], self.profiles())
-                            if ln["group"] not in have]
+            # one lane per role, from the rig as it is now (lights added since join theirs); a lane keeps its
+            # id and automation across re-generates, and lanes made by hand are kept
+            fresh = lanes_for(self.cfg["fixtures"], self.profiles(), self.cfg["stage"])
+            old = {ln["role"]: ln for ln in tl["lanes"] if ln.get("generated")}
+            for ln in fresh:
+                if ln["role"] in old:
+                    ln["id"], ln["auto"] = old[ln["role"]]["id"], old[ln["role"]].get("auto", {})
+            tl["lanes"] = fresh + [ln for ln in tl["lanes"] if ln.get("own")]
             generate(tl["analysis"], tl["lanes"], parsed)
+            parsed["plan"] = [[ln["name"], len(ln["fixtures"]), ROLES[ln["role"]][1]] for ln in fresh]
+            parsed["advice"] = advice(fresh, parsed, self.cfg["stage"])
             tl["vibe"], tl["parsed"] = str(vibe or "")[:400], parsed
         self._changed()
 
@@ -740,13 +786,15 @@ class Lights:
             tl = self._tl(song)
             ln = next((x for x in tl["lanes"] if x["id"] == lane), None)
             if ln is None:
-                ln = {"id": _id("n"), "name": "Lane", "group": None, "role": "wash", "clips": []}
+                ln = {"id": _id("n"), "name": "Lane", "group": None, "role": "wash", "clips": [], "own": True}
                 tl["lanes"].append(ln)
             if str(fields.get("name") or "").strip():
                 ln["name"] = str(fields["name"]).strip()[:24]
             if "group" in fields:
                 ln["group"] = fields["group"] if any(g["id"] == fields["group"] for g in self.cfg["groups"]) else None
-            if fields.get("role") in ("wash", "movers", "strobe"):
+                ln.pop("fixtures", None)
+                ln["own"], ln["generated"] = True, False        # chosen by hand: Generate leaves it be
+            if fields.get("role") in ROLES:
                 ln["role"] = fields["role"]
         self._changed()
 
@@ -956,7 +1004,7 @@ class Lights:
                         b[a], stamp[(fid, a)] = x, pb.stamp
         if live and self.player.playing and self.player.song in self.cfg["timelines"]:
             tl = self.cfg["timelines"][self.player.song]
-            for fid, v in render_timeline(tl, self._lane_fixtures(tl), self.player.position(now), now, self.player, self.fxr, dt).items():
+            for fid, v in render_timeline(tl, self._lane_fixtures(tl), self.player.position(now), now, self.player, self.fxr, dt, self.aims()).items():
                 if fid in base:
                     base[fid].update(v)
         if live:
@@ -1069,6 +1117,7 @@ class Lights:
                     "playing": {cl["id"]: {"index": self.pb[cl["id"]].index, "active": self.pb[cl["id"]].active} for cl in c["cuelists"]},
                     "blackout": self.blackout, "bpm": round(self.bpm(), 1), "error": self.error,
                     "status": {str(k): v for k, v in self.outputs.status.items()}, "nodes": self.nodes, "ports": self.ports,
+                    "found": match_found(self.rdm, c["fixtures"], self.profiles()), "scanning": self.scanning,
                     "clashes": clashes(c["fixtures"], self.profiles()),
                     # what the iPad remote and older windows read
                     "look": main["cues"][mi]["name"] if mi is not None and mi < len(main["cues"]) else "", "looks": looks,
