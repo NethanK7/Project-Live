@@ -39,7 +39,7 @@ from .react import ACTIONS as REACT_ACTIONS, PARTS, React, clean_eq, clean_rules
 from project_framework.kits.dmx.profiles import ATTRS, BUILTIN, clean_profile, footprint
 from project_framework.kits.dmx.rig import UNIVERSES, clashes, clean_fixture, defaults, encode, match_found, next_address, shown
 from .stage import clean_stage
-from .design import ROLES, aims as head_aims
+from .design import ROLES, aims as head_aims, roles
 from .timeline import AUTO, Player, advice, clean_auto, beat_at, clean_clip, generate, lanes_for, parse_vibe, render as render_timeline
 
 FPS = 40
@@ -198,6 +198,7 @@ class Lights:
         c["eq"] = clean_eq(c.get("eq"), {g["id"] for g in c["groups"]})
         c.setdefault("timelines", {})
         c.setdefault("listen", True)
+        c["offset"] = round(_num(c.get("offset"), -500, 500, 0))
         c.pop("tl_follow", None)                   # from when the AI followed the band
         if c.get("tempo", {}).get("source") not in ("tap", "manual"):
             c["tempo"] = {"source": "manual", "bpm": float(c.get("tempo", {}).get("bpm") or 120.0)}
@@ -844,11 +845,13 @@ class Lights:
             return self.show.changed()
         with self.lock:                          # never tell the show while holding the lock (it reads us)
             c = self.cfg
-            slider = key in ("master", "reactive", "fade")
+            slider = key in ("master", "reactive", "fade", "offset")
             if key in ("master", "reactive"):
                 c[key] = _num(value, 0, 1, c[key])
             elif key == "fade":
                 c[key] = _num(value, 0, 20, c[key])
+            elif key == "offset":                    # ms the lights run ahead of the song (DMX and fixtures lag)
+                c[key] = round(_num(value, -500, 500, c.get(key, 0)))
             elif key == "quantize" and value in QUANTIZE:
                 c[key] = value
             elif key == "follow":
@@ -1004,7 +1007,7 @@ class Lights:
                         b[a], stamp[(fid, a)] = x, pb.stamp
         if live and self.player.playing and self.player.song in self.cfg["timelines"]:
             tl = self.cfg["timelines"][self.player.song]
-            for fid, v in render_timeline(tl, self._lane_fixtures(tl), self.player.position(now), now, self.player, self.fxr, dt, self.aims()).items():
+            for fid, v in render_timeline(tl, self._lane_fixtures(tl), self.lit_at(now), now, self.player, self.fxr, dt, self.aims()).items():
                 if fid in base:
                     base[fid].update(v)
         if live:
@@ -1034,7 +1037,7 @@ class Lights:
             if tl and tl["analysis"].get("duration") and p.position(now) > tl["analysis"]["duration"]:
                 p.stop()
             if tl and tl["analysis"].get("beats"):
-                self.clock.beats = beat_at(p.position(now), tl["analysis"]["beats"])    # every effect on the song's beat
+                self.clock.beats = beat_at(self.lit_at(now), tl["analysis"]["beats"])    # every effect on the song's beat
             else:
                 self.clock.tick(dt)
             self._timeline_stems(now)
@@ -1049,6 +1052,10 @@ class Lights:
             cl = self._list(lid)
             self.go(lid, fade=min(self.cfg["fade"], 60 / self.clock.bpm() * cl["chase"]["beats"] / 2) if cl["chase"]["on"] else None)
         return vals
+
+    def lit_at(self, now=None):
+        """Where the lighting is in the song: the song's time plus the sync offset."""
+        return self.player.position(now) + self.cfg.get("offset", 0) / 1000.0
 
     def bpm(self):
         """The tempo everything runs at: the song's own while its timeline plays, else the clock's."""
@@ -1097,7 +1104,46 @@ class Lights:
             msg["dmx"] = list(self.dmx(self.monitor))
         return msg
 
+    def checks(self, setlist=()):
+        """Everything that would go wrong at the show, worst first: [level "bad" | "warn" | "tip", text, where to fix it].
+        Call with the lock held."""
+        c, profiles, out = self.cfg, self.profiles(), []
+        fx = c["fixtures"]
+        if not fx:
+            return [["bad", "No lights patched yet.", "rig"]]
+        if (n := len(clashes(fx, profiles))):
+            out.append(["bad", f"{n} lights share DMX channels: they will fight each other.", "console"])
+        for u in sorted({f["universe"] for f in fx}):
+            o = c["outputs"].get(str(u), {})
+            err = self.outputs.status.get(u)
+            if o.get("protocol", "off") == "off":
+                out.append(["warn", f"Universe {u} has lights but sends nowhere: they only show on screen.", "rig"])
+            elif err:
+                out.append(["bad", f"Universe {u} can't send: {err}", "rig"])
+        unplaced = sum(1 for f in fx if not f.get("pos") and profiles[f["profile"]]["kind"] == "mover")
+        if unplaced:
+            out.append(["warn", f"{unplaced} moving heads aren't placed on the stage, so their aim is a guess.", "stage"])
+        rl = roles(fx, profiles, c["stage"])
+        if "front" not in rl.values():
+            out.append(["warn", "No front light: the band's faces will be dark.", "vibe"])
+        ids = set(rl)
+        for sid in setlist:
+            tl = c["timelines"].get(sid)
+            title = self.show.songs.get(sid, {}).get("title", sid)
+            if not tl or not any(ln["clips"] for ln in tl["lanes"]):
+                out.append(["tip", f"“{title}” has no lighting of its own: it follows the section cues.", "songs"])
+                continue
+            lit = {i for ln in tl["lanes"] if "fixtures" in ln for i in ln["fixtures"]}
+            if any(ln.get("generated") for ln in tl["lanes"]) and lit != ids:
+                out.append(["warn", f"The rig changed since “{title}” was written: generate it again.", "vibe"])
+        if c["master"] < 0.5:
+            out.append(["warn", f"Master is at {round(c['master'] * 100)}%.", "show"])
+        if self.blackout:
+            out.append(["warn", "Blackout is on.", "show"])
+        return sorted(out, key=lambda x: ("bad", "warn", "tip").index(x[0]))
+
     def state(self):
+        setlist = list(self.show.setlist)              # read before our lock: the show has its own
         with self.lock:
             c = self.cfg
             main = c["cuelists"][0]
@@ -1118,6 +1164,7 @@ class Lights:
                     "blackout": self.blackout, "bpm": round(self.bpm(), 1), "error": self.error,
                     "status": {str(k): v for k, v in self.outputs.status.items()}, "nodes": self.nodes, "ports": self.ports,
                     "found": match_found(self.rdm, c["fixtures"], self.profiles()), "scanning": self.scanning,
+                    "checks": self.checks(setlist),
                     "clashes": clashes(c["fixtures"], self.profiles()),
                     # what the iPad remote and older windows read
                     "look": main["cues"][mi]["name"] if mi is not None and mi < len(main["cues"]) else "", "looks": looks,
