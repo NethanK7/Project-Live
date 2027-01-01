@@ -339,3 +339,24 @@ def test_lights_found_over_rdm_are_matched_to_the_patch_and_adopted(tmp_path, mo
     assert [(f["universe"], f["address"], f["name"], f["rdm"]) for f in L.cfg["fixtures"]] == [(1, 1, "Spot 300 1", "1234:00000001"), (1, 100, "SL par 1", "1234:00000002")]
     assert L.cfg["outputs"]["1"]["protocol"] == "artnet" and L.cfg["outputs"]["1"]["host"] == "10.0.0.5"
     assert [d["state"] for d in L.state()["found"]] == ["ok", "ok"]
+
+
+def test_a_head_with_more_travel_gets_the_same_real_angle():
+    from project_framework.kits.dmx.profiles import clean_profile
+    from project_framework.kits.dmx.rig import encode
+    p = clean_profile({"name": "Big head", "channels": [{"attr": "pan", "fine": True}, {"attr": "pan", "fine": True}, {"attr": "tilt"}], "pan_deg": 630, "tilt_deg": 265})
+    p["channels"][1]["fine"] = True
+    p["channels"][0]["fine"] = False
+    out = encode({}, p, {"pan": 0.5 + 90 / 540, "tilt": 0.5})             # 90° to the right in the app's frame
+    pan = (out[0] << 8 | out[1]) / 65535
+    assert abs((pan - 0.5) * 630 - 90) < 0.05 and out[2] == 128          # still 90° on a 630° head; tilt centred
+
+
+def test_the_pre_show_check_finds_what_would_go_wrong(tmp_path, monkeypatch):
+    L = make(tmp_path, monkeypatch)
+    L.output_delete(1)
+    L.set("master", 0.3)
+    text = " ".join(c[1] for c in L.checks())
+    assert "sends nowhere" in text and "Master is at 30%" in text and "front light" in text
+    L.set("offset", 900)
+    assert L.cfg["offset"] == 500 and abs(L.lit_at(0) - L.player.position(0) - 0.5) < 1e-9
