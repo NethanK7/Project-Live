@@ -35,8 +35,8 @@
 {:else if ln}
   <Panel title="Lane">
     <Prop label="Name"><input class="text" value={ln.name} onchange={e => lane({ name: e.currentTarget.value })} /></Prop>
-    <Prop label="Fixtures"><Select value={ln.group || ''} options={[['', 'All fixtures'], ...G().groups.map(x => [x.id, x.name] as [string, string])]} onchange={v => lane({ group: v || null })} /></Prop>
-    <Prop label="Role" hint="How Generate writes it"><Select value={ln.role} options={[['wash', 'Wash / pars'], ['movers', 'Moving heads'], ['strobe', 'Strobe hits']]} onchange={v => lane({ role: v as Lane['role'] })} /></Prop>
+    <Prop label="Fixtures"><Select value={ln.group || ''} options={[['', ln.fixtures ? `Picked by role (${ln.fixtures.length} lights)` : 'All fixtures'], ...G().groups.map(x => [x.id, x.name] as [string, string])]} onchange={v => lane({ group: v || null })} /></Prop>
+    <Prop label="Role" hint="How Generate writes it"><Select value={ln.role} options={[['front', 'Front / key light'], ['wash', 'Wash / pars'], ['floor', 'Floor & cyc'], ['movers', 'Moving heads'], ['strobe', 'Strobe hits']]} onchange={v => lane({ role: v as Lane['role'] })} /></Prop>
     <div class="pf-foot"><Button size="sm" variant="ghost" onclick={() => { if (ui.song) send('light_tl_lane_delete', { song: ui.song, lane: ln.id }); ui.clip = null; }}>Delete lane</Button>
       <span class="grow"></span><Button size="xs" onclick={() => (ui.clip = null)}>Done</Button></div>
   </Panel>

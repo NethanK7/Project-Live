@@ -13,7 +13,7 @@
   function keys(e: KeyboardEvent) {
     if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement)?.closest?.('input, textarea, select, [contenteditable]')) return;
     const k = e.key.toLowerCase();
-    if (k === 'v') { ui.fly = !ui.fly; return; }
+    if (k === 'v' && ui.look !== 'plan') { ui.fly = !ui.fly; return; }
     if (ui.fly) return;
     if (k === 't') send('light_tap', {});
     else if (k === 'b') send('light_set', { key: 'blackout', value: !G().blackout });
@@ -29,10 +29,13 @@
     {#if G().blackout}<Pill tone="live">Blackout</Pill>{/if}
   </div>
   <span class="grow"></span>
-  <RoomLights />
-  <Button size="sm" active={ui.fly} title="Free camera: fly anywhere (V)" onclick={() => (ui.fly = !ui.fly)}>Fly</Button>
-  <Segmented size="xs" label="Camera" value={ui.camera} onchange={v => (ui.camera = v)}
-    options={[['front', 'Front'], ['wide', 'House'], ['foh', 'FOH'], ['side', 'Side'], ['top', 'Top'], ['stage', 'Band']]} />
+  <Segmented size="xs" label="View" value={ui.look} onchange={v => (ui.look = v as typeof ui.look)} options={[['3d', '3D'], ['plan', 'Plan'], ['both', 'Both']]} />
+  {#if ui.look !== 'plan'}
+    <RoomLights />
+    <Button size="sm" active={ui.fly} title="Free camera: fly anywhere (V)" onclick={() => (ui.fly = !ui.fly)}>Fly</Button>
+    <Segmented size="xs" label="Camera" value={ui.camera} onchange={v => (ui.camera = v)}
+      options={[['front', 'Front'], ['wide', 'House'], ['foh', 'FOH'], ['side', 'Side'], ['top', 'Top'], ['stage', 'Band']]} />
+  {/if}
 </div>
 <div class="pf-bar bottom">
   <Knob size={34} label="Wild" value={G().reactive} reset={0.5} color="var(--purple)" onchange={(v) => send('light_set', { key: 'reactive', value: v })} />
@@ -40,7 +43,7 @@
   <Button size="sm" variant={G().listen === false ? 'danger' : 'default'} title="Kill switch for live mic / beat detection (M)" onclick={() => send('light_set', { key: 'listen', value: G().listen === false })}>{G().listen === false ? 'Beat muted' : 'Beat mic'}</Button>
   <span class="grow"></span>
   <Button size="sm" icon="edit" title="Plan the stage: parts, LED walls, where every fixture hangs" onclick={() => (ui.tab = 'stage')}>Design stage</Button>
-  <Segmented size="xs" label="Render quality" value={ui.quality} onchange={v => (ui.quality = v)} options={[['high', 'High'], ['medium', 'Medium'], ['low', 'Low']]} />
+  {#if ui.look !== 'plan'}<Segmented size="xs" label="Render quality" value={ui.quality} onchange={v => (ui.quality = v)} options={[['high', 'High'], ['medium', 'Medium'], ['low', 'Low']]} />{/if}
   <Button size="sm" variant={isAllOff() ? 'danger' : 'default'} title="Turn off all lights (stage fixtures and room lights)" onclick={toggleAllOff}>{isAllOff() ? 'Lights on' : 'All off'}</Button>
   <Button size="sm" variant={G().blackout ? 'danger' : 'default'} title="Blackout stage fixtures (B)" onclick={() => send('light_set', { key: 'blackout', value: !G().blackout })}>{G().blackout ? 'Blackout on' : 'Blackout'}</Button>
   <Button size="sm" title="Hit every light (at most 3 a second)" onclick={() => send('light_set', { key: 'flash', value: true })}>Flash</Button>

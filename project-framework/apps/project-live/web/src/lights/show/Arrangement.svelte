@@ -2,6 +2,7 @@
      1 choose the audio · 2 Analyse (beats, sections, energy, stems) · 3 describe the vibe, Generate
      4 edit clips: drag to move, drag an edge to stretch, double-click a lane to add · 5 play, or follow the band -->
 <script lang="ts">
+  const ROLE: Record<string, string> = { front: 'Key light', wash: 'Wash', floor: 'Floor', movers: 'Movers', strobe: 'Hits' };
   import { Button, drag, Empty, Icon, Pill, Toggle } from '@project-framework/ui';
   import { app, pickFiles } from '/framework/core.js';
   import { mmss, prefs } from '/framework/kit.js';
@@ -174,7 +175,7 @@
           </div></div>
         {#each t!.lanes as ln (ln.id)}
           <div class={['pf-row lane', { sel: ui.clip?.lane === ln.id && !ui.clip.clip }]}>
-            <div class="lname"><button type="button" class="pf-name" onclick={() => { ui.clip = { lane: ln.id }; ui.stem = null; }}><b>{ln.name}</b><small>{ln.role} · {groupName(ln.group)}</small></button>
+            <div class="lname"><button type="button" class="pf-name" onclick={() => { ui.clip = { lane: ln.id }; ui.stem = null; }}><b>{ln.name}</b><small>{ROLE[ln.role] ?? ln.role} · {ln.fixtures ? `${ln.fixtures.length} lights` : groupName(ln.group)}</small></button>
               <button type="button" class={['autobtn', { on: ui.autoOpen[ln.id], has: Object.keys((ln as any).auto || {}).length }]} title="Automation: curves for this lane"
                 aria-pressed={!!ui.autoOpen[ln.id]} onclick={() => (ui.autoOpen = { ...ui.autoOpen, [ln.id]: !ui.autoOpen[ln.id] })}>⌁</button></div>
             <!-- svelte-ignore a11y_no_static_element_interactions -->

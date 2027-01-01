@@ -44,6 +44,8 @@
     setTimeout(() => { send('light_clear', {}); testing = null; }, 900);
   }
   const out = (u: number, patch: object) => send('light_output', { universe: u, output: { ...((G().outputs as any)[String(u)] || { protocol: 'off', host: '', address: u - 1, sacn: u, priority: 100, device: '' }), ...patch } });
+  const nodes = $derived(G().nodes as any[]);
+  const found = $derived(((G() as any).found || []) as any[]);
   const status = (u: number) => (G().status as Record<string, string>)[String(u)];
 </script>
 
@@ -82,7 +84,8 @@
     </div>
 
     <div class="pf-card">
-      <div class="pf-h"><h3>Outputs</h3><span class="grow"></span><Button size="sm" onclick={() => send('light_discover', {})}>Find Art-Net nodes</Button></div>
+      <div class="pf-h"><h3>Outputs</h3><span class="grow"></span>
+        <Button size="sm" icon="search" disabled={G().scanning} onclick={() => send('light_discover', {})}>{G().scanning ? 'Scanning…' : 'Scan for hardware'}</Button></div>
       {#each unis.length ? unis : [1] as u (u)}
         {const o = $derived((G().outputs as any)[String(u)] || { protocol: 'off' })}
         <div class="pf-route">
@@ -95,8 +98,35 @@
           {#if o.protocol === 'off'}<Pill>Off</Pill>{:else if status(u)}<Pill tone="warn">{status(u)}</Pill>{:else if status(u) === ''}<Pill tone="ok">● Sending</Pill>{:else}<Pill>Starting</Pill>{/if}
         </div>
       {/each}
-      {#if (G().nodes as any[]).length}<div class="nodes">{#each G().nodes as n, i (i)}<button type="button" class="pf-chip" onclick={() => out(unis[0] || 1, { protocol: 'artnet', host: (n as any).ip })}>{(n as any).name || 'Node'} · {(n as any).ip}</button>{/each}</div>{/if}
-      <p class="muted small">No hardware yet? Leave it Off: everything still plays on the 3D stage.</p>
+      {#if G().error}<p class="warn small">{G().error}</p>{/if}
+      {#if nodes.length}
+        <div class="found"><h4>Art-Net nodes</h4>
+          {#each nodes as n (n.ip)}
+            <div class="node"><b>{n.name || 'Node'}</b><span class="mono">{n.ip}</span>
+              <span class="muted small">{n.ports?.length ? `outputs universe ${n.ports.map((p: number) => p + 1).join(', ')}` : 'no output ports reported'}</span><span class="grow"></span>
+              <Button size="xs" onclick={() => out(n.ports?.length ? n.ports[0] + 1 : unis[0] || 1, { protocol: 'artnet', host: n.ip, ...(n.ports?.length ? { address: n.ports[0] } : {}) })}>Use</Button></div>
+          {/each}
+          <Button size="sm" variant="primary" onclick={() => send('light_connect', {})}>Connect every universe to its node</Button>
+        </div>
+      {/if}
+      {#if found.length}
+        <div class="found"><div class="pf-h"><h4>Lights answering on the network (RDM)</h4><span class="grow"></span>
+          {#if found.some(d => d.state === 'new' && d.profile)}<Button size="xs" variant="primary" onclick={() => send('light_adopt', { uids: found.filter(d => d.state === 'new').map(d => d.uid) })}>Patch all new</Button>{/if}</div>
+          <table><thead><tr><th>Light</th><th>Universe</th><th>Address</th><th>Ch</th><th>In your patch</th><th></th></tr></thead><tbody>
+            {#each found as d (d.uid)}
+              <tr><td><b>{d.label || d.model || 'Unknown'}</b><div class="muted small">{d.manufacturer} {d.model && d.label ? `· ${d.model}` : ''}</div></td>
+                <td class="mono">{d.universe}</td><td class="mono">{d.address ?? '—'}</td><td class="mono">{d.footprint ?? '—'}</td>
+                <td>{#if d.state === 'ok'}<Pill tone="ok">✓ {G().fixtures.find(f => f.id === d.fixture)?.name}</Pill>
+                  {:else if d.state === 'size'}<Pill tone="warn">Patched with a different channel count</Pill>
+                  {:else if d.state === 'moved'}<Pill tone="warn">Its address changed</Pill>
+                  {:else}<span class="muted">Not patched</span>{/if}</td>
+                <td class="pf-acts">{#if d.state !== 'ok'}{#if d.profile}<Button size="xs" onclick={() => send('light_adopt', { uids: [d.uid] })}>Patch as {profiles()[d.profile]?.name.split(' (')[0]}</Button>{:else}<span class="muted small">Make a {d.footprint}-channel type in Console › Patch</span>{/if}{/if}</td></tr>
+            {/each}
+          </tbody></table>
+        </div>
+      {/if}
+      {#if (G().ports as string[]).length}<p class="muted small">USB interfaces: {(G().ports as string[]).map(p => p.replace('/dev/', '')).join(', ')}</p>{/if}
+      <p class="muted small">Scan finds Art-Net nodes on this network and the lights behind them that speak RDM (their type, address and channel count), so you can patch them in one click. No hardware yet? Leave it Off: everything still plays on the stage views.</p>
     </div>
     <div class="pf-next"><Button variant="primary" size="md" disabled={!G().fixtures.length} onclick={next}>Next: songs →</Button></div>
   </div>
@@ -122,6 +152,7 @@
   .pf-route { display: flex; align-items: center; gap: 10px; }
   .pf-route b { width: 86px; font-weight: 600; }
   .pf-route .field { width: 200px; }
-  .nodes { display: flex; gap: 6px; flex-wrap: wrap; }
-  .pf-chip { height: 24px; padding: 0 10px; border: 0; border-radius: 20px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--text-2); cursor: pointer; font-size: 12px; }
+  .found { display: grid; gap: 8px; padding-top: 6px; border-top: 1px solid var(--line); }
+  .found h4 { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }
+  .node { display: flex; align-items: center; gap: 10px; }
 </style>

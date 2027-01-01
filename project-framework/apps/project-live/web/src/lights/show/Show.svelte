@@ -11,6 +11,7 @@
   import StemInspector from '../inspect/StemInspector.svelte';
   import Arrangement from './Arrangement.svelte';
   import Session from './Session.svelte';
+  import Plan2D from './Plan2D.svelte';
   import Stage3D from './Stage3D.svelte';
   import StageBar from './StageBar.svelte';
 
@@ -43,7 +44,11 @@
   </aside>
 
   <div class="centre" bind:this={centre} style="--split:{split}">
-    <div class="stage"><Stage3D /><StageBar /></div>
+    <div class={['stage', ui.look]}>
+      {#if ui.look !== 'plan'}<div class="pane"><Stage3D /></div>{/if}
+      {#if ui.look !== '3d'}<div class="pane"><Plan2D /></div>{/if}
+      <StageBar />
+    </div>
     <div class="handle" role="separator" aria-orientation="horizontal" aria-label="Resize the stage"
       {@attach drag({ onStart: () => { s0 = split; }, onMove: (_x, dy) => { split = Math.min(0.8, Math.max(0.18, s0 + dy / centre.clientHeight)); }, onEnd: () => prefs.set('lights.split', split) })}></div>
     <div class="lower">{#if ui.view === 'session'}<Session />{:else}<Arrangement />{/if}</div>
@@ -74,7 +79,9 @@
   .dim { color: var(--text-3); display: flex; }
   .hint { color: var(--text-3); font-size: 12px; padding: 8px; }
   .centre { display: grid; grid-template-rows: calc(var(--split) * 100%) 6px minmax(0, 1fr); min-height: 0; min-width: 0; }
-  .stage { position: relative; overflow: hidden; }
+  .stage { position: relative; overflow: hidden; display: grid; }
+  .stage.both { grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); }
+  .pane { position: relative; min-width: 0; overflow: hidden; }
   .handle { cursor: row-resize; background: var(--line); touch-action: none; position: relative; }
   .handle::after { content: ''; position: absolute; left: 50%; top: 2px; width: 36px; height: 2px; margin-left: -18px; border-radius: 2px; background: var(--line-3); }
   .handle:hover { background: var(--line-2); }

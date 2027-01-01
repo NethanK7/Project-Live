@@ -6,11 +6,11 @@ import type { Commands, State } from '../../../contract/types';
 
 export type G = State['lighting'] & { timeline: Timeline | null; tl_songs: Record<string, { analysed: boolean; clips: number; audio: boolean }> };
 export type Clip = { id: string; start: number; end: number; kind: 'look' | 'hit'; colors: string[]; level: number; from?: number | null; fx?: string | null; rate?: number };
-export type Lane = { id: string; name: string; role: 'wash' | 'movers' | 'strobe'; group: string | null; clips: Clip[] };
+export type Lane = { id: string; name: string; role: 'front' | 'wash' | 'floor' | 'movers' | 'strobe'; group: string | null; fixtures?: number[]; generated?: boolean; clips: Clip[] };
 export type Section = { start: number; end: number; kind: string; name?: string; energy: number };
 export type Analysis = { bpm: number; duration: number; beats: number[]; downbeats: number[]; sections: Section[]; wave: number[]; energy: number[];
   stems?: Record<string, { level: number[]; hits: number[] }> };
-export type Timeline = { song: string; vibe?: string; parsed?: { palette: string[]; understood: string[] }; analysis: Analysis; lanes: Lane[] };
+export type Timeline = { song: string; vibe?: string; parsed?: { palette: string[]; understood: string[]; plan?: [string, number, string][]; advice?: [string, string | null][] }; analysis: Analysis; lanes: Lane[] };
 
 export const live = engine<State, Commands>();
 export const send = live.send;
@@ -56,6 +56,7 @@ export const ui = $state({
   autoOpen: {} as Record<string, boolean>,            // lanes showing their automation
   autoParam: {} as Record<string, string>,           // which curve each lane shows                                          // the free camera (WASD + drag to look)
   grid: prefs.get<boolean>('lights.grid', true),
+  look: prefs.get<'3d' | 'plan' | 'both'>('lights.look', '3d'),   // the stage in 3D, from above (2D plan), or both side by side
 });
 $effect.root(() => {
   $effect(() => prefs.set('lights.tab2', ui.tab));
@@ -70,6 +71,7 @@ $effect.root(() => {
   $effect(() => prefs.set('lights.grid', ui.grid));
   $effect(() => prefs.set('lights.snapTruss', ui.snapTruss));
   $effect(() => prefs.set('lights.labels', ui.labels));
+  $effect(() => prefs.set('lights.look', ui.look));
 });
 
 export const profiles = () => { const g = G(); return Object.fromEntries([...g.builtin, ...(g.profiles as any[])].map(p => [p.id, p])) as Record<string, any>; };
@@ -114,3 +116,12 @@ export const react = (p: string) => (G().react as unknown as Record<string, Rule
 export const cueName = (l: { cues: { name: string }[] }, i: number | null | undefined) => (i == null ? '—' : l.cues[i]?.name ?? '—');
 export const SWATCHES: [string, string][] = [['#ff0000', 'Red'], ['#ff5a00', 'Orange'], ['#ffb000', 'Amber'], ['#ffee00', 'Yellow'], ['#00ff40', 'Green'], ['#00ffd0', 'Cyan'],
   ['#0040ff', 'Blue'], ['#5a00ff', 'Congo'], ['#c000ff', 'Purple'], ['#ff00a0', 'Magenta'], ['#ffd8a8', 'Warm white'], ['#ffffff', 'White']];
+
+/** What fixture k shows right now, from the engine's fast message: colour (0..1, brightest channel = 1),
+ *  output o (0..1), pan, tilt and zoom. The 3D view and the 2D plan both draw from this. */
+export function lamp(k: number) {
+  const L = live.lights, g = G();
+  const c = L.rgb?.[k] || g.rgb?.[k] || [0, 0, 0], m = Math.max(c[0], c[1], c[2]);
+  const p = L.pos?.[k] || [0.5, 0.5, 0.5];
+  return { r: m ? c[0] / m : 0, g: m ? c[1] / m : 0, b: m ? c[2] / m : 0, o: m / 255, pan: p[0], tilt: p[1], zoom: p[2] ?? 0.5 };
+}
