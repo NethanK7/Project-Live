@@ -97,11 +97,14 @@ function renderChans() {
     <td>${['pan', 'tilt'].includes(c.attr) ? `<label class="chk"><input type="checkbox" data-f="fine" ${c.fine ? 'checked' : ''}>fine (16-bit)</label>` : ''}</td>
     <td><input class="field num" type="number" min="0" max="255" value="${c.default}" data-f="default" title="DMX value when nothing sets it"></td>
     <td><button type="button" class="btn xs ghost icon" data-rm="${i}" aria-label="Remove">${ic('x', 'sm')}</button></td></tr>`).join('');
+  typeDlg.querySelector('[data-r="travel"]').hidden = !chans.some(c => c.attr === 'pan' || c.attr === 'tilt');
 }
 function openType(p) {
   editing = p?.id || null;
   chans = (p?.channels || [{ attr: 'dim', fine: false, default: 0 }, { attr: 'r', fine: false, default: 0 }, { attr: 'g', fine: false, default: 0 }, { attr: 'b', fine: false, default: 0 }]).map(c => ({ ...c }));
   typeDlg.querySelector('[name="name"]').value = p?.name || '';
+  typeDlg.querySelector('[name="pan_deg"]').value = p?.pan_deg ?? 540;
+  typeDlg.querySelector('[name="tilt_deg"]').value = p?.tilt_deg ?? 270;
   renderChans();
   typeDlg.returnValue = '';
   typeDlg.showModal();
@@ -111,7 +114,10 @@ export function initTypeEditor() {
     <header><h2>Fixture type</h2><p>The channels in the order the fixture's manual lists them, for the DMX mode you set on it.</p></header>
     <div class="body"><label class="lab">Name<input class="field" name="name" required placeholder="e.g. Chauvet SlimPAR Pro H (7 ch)" autocomplete="off"></label>
       <table class="patch"><thead><tr><th>Ch</th><th>Controls</th><th></th><th>Default</th><th></th></tr></thead><tbody></tbody></table>
-      <button type="button" class="btn sm" data-r="add">${ic('plus', 'sm')}Channel</button></div>
+      <button type="button" class="btn sm" data-r="add">${ic('plus', 'sm')}Channel</button>
+      <div class="travel" data-r="travel"><label class="lab">Pan travel (°)<input class="field num" type="number" min="90" max="720" name="pan_deg"></label>
+        <label class="lab">Tilt travel (°)<input class="field num" type="number" min="90" max="360" name="tilt_deg"></label>
+        <p class="hint">From the manual's specs (often 540° / 270°). Aiming and the 3D view stay exact with the real travel.</p></div></div>
     <footer><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="save">Save</button></footer></form>`);
   const body = typeDlg.querySelector('tbody');
   body.addEventListener('change', e => {
@@ -122,7 +128,8 @@ export function initTypeEditor() {
   body.addEventListener('click', e => { const r = e.target.closest('[data-rm]'); if (r) { chans.splice(Number(r.dataset.rm), 1); renderChans(); } });
   typeDlg.querySelector('[data-r="add"]').onclick = () => { chans.push({ attr: 'ch', fine: false, default: 0 }); renderChans(); };
   typeDlg.addEventListener('close', () => {
-    if (typeDlg.returnValue === 'save') send('light_profile', { profile: { id: editing, name: typeDlg.querySelector('[name="name"]').value, channels: chans } });
+    if (typeDlg.returnValue === 'save') send('light_profile', { profile: { id: editing, name: typeDlg.querySelector('[name="name"]').value, channels: chans,
+      pan_deg: Number(typeDlg.querySelector('[name="pan_deg"]').value) || 540, tilt_deg: Number(typeDlg.querySelector('[name="tilt_deg"]').value) || 270 } });
   });
 }
 

@@ -201,3 +201,4 @@ table.patch select.field { min-width: 180px; }
 @keyframes ses-blink { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .clip.queued::before { animation: none; opacity: .5; } }
 
+.travel { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; } .travel[hidden] { display: none; } .travel .hint { grid-column: 1 / -1; }
