@@ -181,3 +181,14 @@ def test_a_busy_engine_never_leaves_a_window_behind():
         out = await box.take()
         assert len(out) == MAX_BACKLOG and out[-1] == f"x{MAX_BACKLOG + 49}"    # a stuck window loses the oldest, not the newest
     asyncio.run(go())
+
+
+def test_pictures_of_the_rig_show_every_colour_a_fixture_puts_out():
+    from project_framework.kits.dmx.rig import shown
+    p = {b["id"]: b for b in BUILTIN}
+    assert shown(p["rgbw"], {"dim": 1, "r": 0, "g": 0, "b": 0, "w": 1}) == [255, 255, 255]        # the white LED
+    assert shown(p["rgbwauv"], {"dim": 1, "r": 0, "g": 0, "b": 0, "a": 1})[:2] == [255, 140]       # amber
+    assert shown(p["uvbar"], {"dim": 1, "uv": 1}) == [89, 0, 255]                                    # UV only: no white base
+    assert shown(p["spot16"], {"dim": 1, "color": 0.15}) == [255, 0, 0]                             # a colour wheel slot
+    assert shown(p["dimmer"], {"dim": 0.5}) == [128, 128, 128]                                       # no colour: white
+    assert shown(p["rgb"], {"dim": 0}) == [0, 0, 0]

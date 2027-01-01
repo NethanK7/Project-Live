@@ -187,7 +187,9 @@ def generate(analysis, lanes, vibe):
 
 STEP_BEATS = {"intro": 4, "verse": 2, "build": 1, "drop": 1, "breakdown": 4, "outro": 4}   # colour changes every n beats
 ACCENT = {"intro": 0.15, "verse": 0.35, "build": 0.5, "drop": 0.85, "breakdown": 0.15, "outro": 0.1}
-POSITIONS = [(0.3, 0.62), (0.7, 0.62), (0.5, 0.8), (0.5, 0.45), (0.2, 0.7), (0.8, 0.7)]
+# Where the generated show points the heads (pan, tilt) in real travel (540° / 270°; 0.5 = straight down):
+# over the band, out over the crowd, a little left and right, fanned
+POSITIONS = [(0.5, 0.58), (0.46, 0.62), (0.54, 0.62), (0.5, 0.66), (0.43, 0.6), (0.57, 0.6)]
 
 
 def _near(sorted_times, t, tol):

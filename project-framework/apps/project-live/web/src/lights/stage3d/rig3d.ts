@@ -19,7 +19,9 @@ import type { Stage, StageObj } from './presets';
 import { wall as wallSurface } from './textures';
 
 export type Fix = { id: number; name: string; x: number; y: number; kind: string; model: string; pos: number[] | null; rot: number[] | null; label?: string };
-export type Live = { r: number; g: number; b: number; o: number; pan: number; tilt: number };
+export type Live = { r: number; g: number; b: number; o: number; pan: number; tilt: number; zoom: number };
+/** A moving head's travel, as the DMX drives it: pan 0..1 over 540°, tilt 0..1 over 270°, 0.5 = straight down. */
+export const PAN_DEG = 540, TILT_DEG = 270;
 export type Quality = 'high' | 'medium' | 'low';
 export type Picked = { kind: 'fixture' | 'object'; id: string | number } | null;
 export type Moved = { kind: 'fixture' | 'object'; id: string | number; pos: [number, number, number]; rot: [number, number]; scale: [number, number, number] };
@@ -440,7 +442,7 @@ export class Rig3D {
       this.rigGroup.add(root);
       this.lamps.push({ f, root, head, body, beams, spot, point, lenses, panel, fan, glow, sparks, plume: model === 'co2', power: M.beam,
         warm: ['fresnel', 'blinder', 'matrix', 'sunstrip', 'profile'].includes(model),
-        cur: old.get(f.id) || { r: 0, g: 0, b: 0, o: 0, pan: 0.5, tilt: 0.5 } });
+        cur: old.get(f.id) || { r: 0, g: 0, b: 0, o: 0, pan: 0.5, tilt: 0.5, zoom: 0.5 } });
     });
     this.selectMany(this.selection);              // a rebuild keeps the selection and its gizmo
   }
@@ -538,11 +540,11 @@ export class Rig3D {
       const to = target(l.f.id, k), c = l.cur;
       c.o += (to.o - c.o) * (to.o > c.o ? up : down);
       c.r += (to.r - c.r) * up; c.g += (to.g - c.g) * up; c.b += (to.b - c.b) * up;
-      c.pan += (to.pan - c.pan) * aim; c.tilt += (to.tilt - c.tilt) * aim;
+      c.pan += (to.pan - c.pan) * aim; c.tilt += (to.tilt - c.tilt) * aim; c.zoom += ((to.zoom ?? 0.5) - (c.zoom ?? 0.5)) * aim;
       col.setRGB(c.r, c.g, c.b);
       if (l.warm) col.multiply(TUNGSTEN);                       // halogen and tungsten lamps burn warm
       const o = Math.max(0, c.o);
-      if (l.f.kind === 'mover') l.head.rotation.set(-(1 - c.tilt) * 1.25, 0, (c.pan - 0.5) * 1.4, 'ZXY');
+      if (l.f.kind === 'mover') l.head.rotation.set(-(c.tilt - 0.5) * TILT_DEG * DEG, (c.pan - 0.5) * PAN_DEG * DEG, 0, 'YXZ');   // exactly what the DMX asks for
       for (const s of l.lenses) { s.material.color.copy(col).lerp(white, 0.35).multiplyScalar(o); s.material.opacity = Math.min(1, o * 1.4); }
       if (l.fan) l.fan.rotation.y = Math.sin(t * 1.3 + k) * 0.6;   // the laser fan sweeps
       if (l.glow) l.glow.color.copy(col).multiplyScalar(0.05 + o * 2.4);
@@ -561,7 +563,8 @@ export class Rig3D {
         b.getWorldPosition(p); d.set(0, -1, 0).applyQuaternion(b.getWorldQuaternion(q));
         const floorY = this.onDeck(p.x, p.z) ? this.stage.deck : 0;
         const len = d.y < -0.05 ? Math.min(40, (p.y - floorY) / -d.y) : 40;
-        b.scale.setScalar(len); b.visible = o > 0.004;
+        const zw = l.f.kind === 'mover' ? 0.45 + 1.1 * (c.zoom ?? 0.5) : 1;          // zoom: 0 narrow, 1 wide
+        b.scale.set(len * zw, len, len * zw); b.visible = o > 0.004;
       }
       if (l.spot) { l.spot.color.copy(col); l.spot.intensity = o * (MODEL[l.f.model]?.light ?? 380); }
       if (l.point) l.point.intensity = o * (l.warm ? 140 : 80);

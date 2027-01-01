@@ -106,10 +106,14 @@ class FxRunner:
                 v["r"], v["g"], v["b"] = hex_rgb(cols[int(p * len(cols)) % len(cols)])
             elif t == "circle":
                 a = 2 * math.pi * p
-                v["pan"] = min(1.0, max(0.0, v.get("pan", 0.5) + 0.2 * size * math.cos(a)))
-                v["tilt"] = min(1.0, max(0.0, v.get("tilt", 0.5) + 0.2 * size * math.sin(a)))
+                v["pan"] = min(1.0, max(0.0, v.get("pan", 0.5) + PAN_PER_DEG * 25 * size * math.cos(a)))      # a 25° circle
+                v["tilt"] = min(1.0, max(0.0, v.get("tilt", 0.5) + TILT_PER_DEG * 25 * size * math.sin(a)))
             elif t == "sweep":
-                v["pan"] = min(1.0, max(0.0, v.get("pan", 0.5) + 0.3 * size * math.sin(2 * math.pi * p)))
+                v["pan"] = min(1.0, max(0.0, v.get("pan", 0.5) + PAN_PER_DEG * 40 * size * math.sin(2 * math.pi * p)))   # ±40°
+
+
+# Pan and tilt are 0..1 over a moving head's whole travel: 540° and 270° on most (0.5 = straight down).
+PAN_PER_DEG, TILT_PER_DEG = 1 / 540, 1 / 270
 
 
 class Sequencer:

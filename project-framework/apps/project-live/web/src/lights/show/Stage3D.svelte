@@ -21,7 +21,7 @@
   let failed = $state('');
 
   const stage = $derived(G().stage as unknown as Stage);
-  const fixtures = $derived(G().fixtures.map(f => ({ id: f.id, name: f.name, x: f.x, y: f.y, kind: kindOf(f), model: profiles()[f.profile]?.model || kindOf(f), label: `${f.name} · ${f.universe}.${f.address}`, pos: (f as any).pos ?? null, rot: (f as any).rot ?? null })));
+  const fixtures = $derived(G().fixtures.map(f => ({ id: f.id, name: f.name, x: f.x, y: f.y, kind: kindOf(f), model: profiles()[f.profile]?.model || kindOf(f), label: `${f.id} · ${f.universe}.${f.address}`, pos: (f as any).pos ?? null, rot: (f as any).rot ?? null })));
   const rigKey = $derived(JSON.stringify(fixtures));
   // read the state first: an effect only re-runs for what it read, and `rig` is not reactive
   $effect(() => { const st = $state.snapshot(stage); rig?.setStage(st); });
@@ -39,8 +39,8 @@
   function target(_id: number, k: number): Live {
     const L = live.lights, g = G();
     const c = L.rgb?.[k] || g.rgb?.[k] || [0, 0, 0], m = Math.max(c[0], c[1], c[2]);
-    const p = L.pos?.[k] || [0.5, 0.5];
-    return { r: m ? c[0] / m : 0, g: m ? c[1] / m : 0, b: m ? c[2] / m : 0, o: m / 255, pan: p[0], tilt: p[1] };
+    const p = L.pos?.[k] || [0.5, 0.5, 0.5];
+    return { r: m ? c[0] / m : 0, g: m ? c[1] / m : 0, b: m ? c[2] / m : 0, o: m / 255, pan: p[0], tilt: p[1], zoom: p[2] ?? 0.5 };
   }
   function feed(): LedFeed {                // what the LED walls show: the rig's colours across the stage, the beat, the lyric on air
     const L = live.lights, g = G(), rgb: number[][] = L.rgb || g.rgb || [];
@@ -74,7 +74,7 @@
   // the free camera: drag (any button) to look, WASD / arrows to move, E or Space up, Q or C down, Shift faster
   let looking: { x: number; y: number } | null = null;
   function flyKey(e: KeyboardEvent, on: boolean) {
-    if (!ui.fly || !rig || (e.target as HTMLElement).closest('input, textarea, select')) return;
+    if (!ui.fly || !rig || (e.target as HTMLElement).closest?.('input, textarea, select')) return;
     const k = e.key.toLowerCase();
     if (['w', 'a', 's', 'd', 'q', 'e', 'c', ' ', 'shift', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
       e.preventDefault(); e.stopPropagation(); if (on) rig.keys.add(k); else rig.keys.delete(k);

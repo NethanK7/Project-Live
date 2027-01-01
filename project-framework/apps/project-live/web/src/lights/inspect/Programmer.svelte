@@ -51,8 +51,9 @@
         <div class="pad" bind:this={pad} role="slider" tabindex="0" aria-label="Aim: pan and tilt" aria-valuenow={Math.round((pv.pan ?? 0.5) * 100)}
           {@attach drag({ onStart: e => aimTo(e, false), onMove: (_x, _y, e) => aimTo(e, false), onEnd: (_m, e) => aimTo(e, true) })}>
           <i style="left:{(aim?.[0] ?? pv.pan ?? 0.5) * 100}%;top:{(1 - (aim?.[1] ?? pv.tilt ?? 0.5)) * 100}%"></i><span>Pan ↔ · Tilt ↕</span></div>
-        <div class="presets"><Button size="xs" onclick={() => prog({ pan: 0.5, tilt: 0.5 })}>Centre</Button><Button size="xs" onclick={() => prog({ pan: 0.5, tilt: 0.05 })}>Crowd</Button>
-          <Button size="xs" onclick={() => prog({ pan: 0.5, tilt: 1 })}>Floor</Button><Button size="xs" onclick={() => prog({ pan: 0.2, tilt: 0.4 })}>Left</Button><Button size="xs" onclick={() => prog({ pan: 0.8, tilt: 0.4 })}>Right</Button></div>
+        <!-- real travel: 0.5 is straight down; a tilt of 0.11 is about 30° -->
+        <div class="presets"><Button size="xs" onclick={() => prog({ pan: 0.5, tilt: 0.5 })}>Down</Button><Button size="xs" onclick={() => prog({ pan: 0.5, tilt: 0.66 })}>Crowd</Button>
+          <Button size="xs" onclick={() => prog({ pan: 0.5, tilt: 0.38 })}>Band</Button><Button size="xs" onclick={() => prog({ pan: 0.44, tilt: 0.6 })}>Left</Button><Button size="xs" onclick={() => prog({ pan: 0.56, tilt: 0.6 })}>Right</Button></div>
       </div>
     {/if}
     {#each [...has].filter(OTHER) as a (a)}<Fader label={(G().attrs as any)[a] || a} value={pv[a] ?? 0} onchange={v => prog({ [a]: v })} />{/each}

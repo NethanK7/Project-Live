@@ -184,8 +184,8 @@
   const drummer = () => { const d = stage.objects.find(o => o.type === 'drums' || o.type === 'dj'); return d ? [d.x, d.y + 1, d.z] : [0, stage.deck + 1.2, -stage.depth / 4]; };
   const AIMS: [string, (i: number, n: number, p: number[]) => { pan: number; tilt: number } | number[]][] = [
     ['Centre stage', () => [0, stage.deck + 1.2, 0]], ['Drummer', () => drummer()], ['Audience', () => [0, 1.6, stage.depth / 2 + 10]],
-    ['Down', () => ({ pan: 0.5, tilt: 1 })], ['Fan out', (i, n) => ({ pan: n > 1 ? 0.18 + 0.64 * i / (n - 1) : 0.5, tilt: 0.45 })],
-    ['Crossed', (i) => ({ pan: i % 2 ? 0.28 : 0.72, tilt: 0.55 })],
+    ['Down', () => ({ pan: 0.5, tilt: 0.5 })], ['Fan out', (i, n) => ({ pan: n > 1 ? 0.44 + 0.12 * i / (n - 1) : 0.5, tilt: 0.6 })],   // ±32° fan, 27° out
+    ['Crossed', (i) => ({ pan: i % 2 ? 0.465 : 0.535, tilt: 0.6 })],
   ];
   function aimAt(k: number) {
     const fx = G().fixtures.filter(f => selFixIds.includes(f.id)).sort((a, b) => fpos(a)[0] - fpos(b)[0]);

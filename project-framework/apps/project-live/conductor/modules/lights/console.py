@@ -37,7 +37,7 @@ from project_framework.kits.dmx.outputs import Outputs, clean_output, discover, 
 from .playback import Playback
 from .react import ACTIONS as REACT_ACTIONS, PARTS, React, clean_eq, clean_rules
 from project_framework.kits.dmx.profiles import ATTRS, BUILTIN, clean_profile, footprint
-from project_framework.kits.dmx.rig import UNIVERSES, clashes, clean_fixture, defaults, encode, next_address
+from project_framework.kits.dmx.rig import UNIVERSES, clashes, clean_fixture, defaults, encode, next_address, shown
 from .stage import clean_stage
 from .timeline import AUTO, Player, clean_auto, beat_at, clean_clip, generate, lanes_for, parse_vibe, render as render_timeline
 
@@ -1030,18 +1030,15 @@ class Lights:
                 self.outputs.send(u, data, o)
 
     def _rgb8(self):
-        out = []
-        for f in self.cfg["fixtures"]:
-            v = self.values.get(f["id"]) or {}
-            d = v.get("dim", 0.0)
-            out.append([int(round(min(1.0, v.get(k, 1.0)) * d * 255)) for k in ("r", "g", "b")])
-        return out
+        """What each fixture shows (the 3D view, the rig dots): every colour source it has, not only RGB."""
+        profiles = self.profiles()
+        return [shown(profiles[f["profile"]], self.values.get(f["id"]) or {}) for f in self.cfg["fixtures"]]
 
     def live(self):
         """The fast message for the app: colours, aim, beat, playbacks (10 a second)."""
         with self.lock:
             msg = {"type": "lights", "rgb": self._rgb8(),
-                   "pos": [[round(self.values.get(f["id"], {}).get(k, 0.5), 3) for k in ("pan", "tilt")] for f in self.cfg["fixtures"]],
+                   "pos": [[round(self.values.get(f["id"], {}).get(k, 0.5), 3) for k in ("pan", "tilt", "zoom")] for f in self.cfg["fixtures"]],
                    "beat": round(self.clock.beats, 3), "bpm": round(self.bpm(), 1), "step": self.seq.step,
                    "lists": {cl["id"]: [self.pb[cl["id"]].index, round(self.pb[cl["id"]].progress(), 3)] for cl in self.cfg["cuelists"]},
                    "tl": [self.player.song, round(self.player.position(), 3), self.player.playing],

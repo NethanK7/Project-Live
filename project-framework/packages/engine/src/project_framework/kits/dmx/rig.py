@@ -78,6 +78,30 @@ def defaults(profile):
     return v
 
 
+# A colour wheel's slots, spread evenly over its DMX range (a generic wheel: real ones differ per model).
+WHEEL = [(1, 1, 1), (1, 0, 0), (1, 0.45, 0), (1, 0.85, 0), (0, 1, 0), (0, 0.8, 1), (0, 0.2, 1), (0.9, 0, 1)]
+
+
+def shown(profile, v):
+    """The light a fixture puts out, for pictures of the rig: (r, g, b) 0..255, everything it has counted:
+    RGB, white, amber and UV LEDs, or a colour wheel; a fixture with no colour at all shows white."""
+    has = {c["attr"] for c in profile["channels"]}
+    rgb = has & {"r", "g", "b"}
+    if rgb:
+        r, g, b = (v.get(k, 1.0) for k in ("r", "g", "b"))
+    elif "color" in has:
+        r, g, b = WHEEL[min(len(WHEEL) - 1, int(v.get("color", 0.0) * len(WHEEL)))]
+    elif has & {"w", "a", "uv"}:
+        r = g = b = 0.0
+    else:
+        r = g = b = 1.0
+    w, a, uv = (v.get(k, 0.0) if k in has else 0.0 for k in ("w", "a", "uv"))
+    r, g, b = r + w + a + 0.35 * uv, g + w + 0.55 * a, b + w + uv
+    top = max(1.0, r, g, b)                           # mixed past white: keep the hue, cap the level
+    d = v.get("dim", 0.0)
+    return [int(round(min(1.0, x / top) * d * 255)) for x in (r, g, b)]
+
+
 def encode(fixture, profile, v):
     """Attribute values (0..1) -> the fixture's DMX bytes."""
     chans = profile["channels"]

@@ -155,16 +155,19 @@ export function snapToTruss(p: [number, number, number], st: Stage): [number, nu
   return best;
 }
 
-/** Pan and tilt (0..1) that aim a moving head hung at `pos`, turned by `rot`, at `target` (as the 3D view moves heads). */
+/** Pan and tilt (0..1) that aim a moving head hung at `pos`, turned by `rot`, at `target`: the inverse of
+ *  how the 3D view (and the DMX) moves a head: pan over 540°, tilt over 270°, 0.5 = straight down. */
 export function aim(pos: number[], rot: number[] | null, target: number[]) {
-  const D = Math.PI / 180, [tx, ty, tz] = [target[0] - pos[0], target[1] - pos[1], target[2] - pos[2]];
-  let [x, y, z] = [tx, ty, tz];
+  const D = Math.PI / 180;
+  let [x, y, z] = [target[0] - pos[0], target[1] - pos[1], target[2] - pos[2]];
   const l = Math.hypot(x, y, z) || 1; x /= l; y /= l; z /= l;
-  if (rot) {                                         // into the fixture's own frame: undo the turn, then the tilt
+  if (rot) {                                         // into the fixture's own frame: undo its turn, then its tilt
     const yw = -rot[1] * D, tl = -rot[0] * D;
     [x, z] = [x * Math.cos(yw) + z * Math.sin(yw), -x * Math.sin(yw) + z * Math.cos(yw)];
     [y, z] = [y * Math.cos(tl) - z * Math.sin(tl), y * Math.sin(tl) + z * Math.cos(tl)];
   }
-  const a = Math.max(-1.25, Math.min(0, -Math.asin(Math.max(-1, Math.min(1, z))))), c = Math.max(-0.7, Math.min(0.7, Math.atan2(x, -y)));
-  return { pan: Math.round((c / 1.4 + 0.5) * 1000) / 1000, tilt: Math.round((1 + a / 1.25) * 1000) / 1000 };
+  // the head points along Ry(yaw)·Rx(a)·(0,-1,0) = (-sin a sin yaw, -cos a, -sin a cos yaw), with a = -(tilt-0.5)·270°
+  const s = Math.hypot(x, z), a = Math.atan2(s, -y), yaw = s > 1e-6 ? Math.atan2(-x, -z) : 0;
+  const clamp = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 1000) / 1000;
+  return { pan: clamp(0.5 + yaw / (540 * D)), tilt: clamp(0.5 - a / (270 * D)) };
 }
